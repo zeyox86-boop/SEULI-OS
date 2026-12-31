@@ -42,8 +42,7 @@ jobs:
           grub-mkrescue --version 2>&1 | head -1 || echo "grub-mkrescue not found"
           echo "=== Python ==="
           python3 --version
-          echo "=== Unicorn ==="
-          pip3 install --break-system-packages unicorn 2>/dev/null | tail -1 || true
+          # Unicorn installation moved after compilation to avoid environment issues
 
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
@@ -71,8 +70,10 @@ jobs:
         run: python3 scripts/check_kernel.py build/seuli-kernel.elf
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
-      - name: Unicorn boot tests
-        run: make test
+      - name: Install Unicorn and run boot tests
+        run: |
+          pip3 install --break-system-packages unicorn 2>/dev/null || pip3 install unicorn 2>/dev/null || true
+          make test
 
       # ── Étape 6 : Tests unitaires Phase 2 ────────────────────────────────
       - name: Phase 2 unit tests
