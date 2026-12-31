@@ -30,9 +30,12 @@ jobs:
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
         run: |
-          make clean
-          make
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
+          echo "=== Make exit code: $MAKE_EXIT ==="
+          cat /tmp/make_output.txt
           ls -lh build/
+          exit $MAKE_EXIT
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
