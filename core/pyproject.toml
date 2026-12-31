@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seulios-core"
+version = "0.1.0"
+description = "SEULI OS — prototype CORE (Phase 0) : modèle appareils/capacités/commandes/permissions/journalisation"
+requires-python = ">=3.11"
+license = { text = "TBD — voir docs/02-decisions-techniques.md ADR-006" }
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

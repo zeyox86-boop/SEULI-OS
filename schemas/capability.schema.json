@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/zeyox86-boop/SEULI-OS/schemas/capability.schema.json",
+  "title": "SEULI OS — Capability",
+  "description": "Capacité réellement disponible, déclarée par le connecteur (voir docs/04-interfaces-modules.md).",
+  "type": "object",
+  "required": ["action", "available"],
+  "properties": {
+    "action": { "type": "string", "minLength": 1 },
+    "available": { "type": "boolean", "const": true },
+    "description": { "type": "string" },
+    "parameters": { "type": "object" },
+    "requires_confirmation": { "type": "boolean", "default": false }
+  },
+  "additionalProperties": false
+}

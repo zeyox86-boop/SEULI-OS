@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/zeyox86-boop/SEULI-OS/schemas/command.schema.json",
+  "title": "SEULI OS — Command",
+  "description": "Commande standardisée (voir docs/04-interfaces-modules.md §4).",
+  "type": "object",
+  "required": ["device_id", "action", "connection_mode", "requested_by"],
+  "properties": {
+    "device_id": { "type": "string", "minLength": 1 },
+    "action": { "type": "string", "enum": ["power_on","power_off","standby","wake","get_status","volume_up","volume_down","mute","input_select"] },
+    "connection_mode": { "type": "string", "enum": ["local", "remote"] },
+    "requested_by": { "type": "string", "minLength": 1 },
+    "parameters": { "type": "object", "default": {} }
+  },
+  "additionalProperties": false
+}
