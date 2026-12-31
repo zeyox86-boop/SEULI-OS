@@ -30,20 +30,6 @@ jobs:
             qemu-system-x86 \
             grub-pc-bin grub-common grub2-common xorriso mtools
 
-      - name: Display tool versions
-        run: |
-          echo "=== GCC ==="
-          gcc --version | head -1
-          echo "=== LD ==="
-          ld --version | head -1
-          echo "=== QEMU ==="
-          qemu-system-x86_64 --version | head -1
-          echo "=== GRUB ==="
-          grub-mkrescue --version 2>&1 | head -1 || echo "grub-mkrescue not found"
-          echo "=== Python ==="
-          python3 --version
-          # Unicorn installation moved after compilation to avoid environment issues
-
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
         run: |
