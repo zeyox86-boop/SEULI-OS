@@ -38,38 +38,20 @@ jobs:
           echo "=== Kernel sources ==="
           find kernel -name '*.c' -o -name '*.S' | head -20
 
-      - name: Try compile step by step
+      - name: Try make with verbose output
         run: |
-          mkdir -p build logs
-          set -x  # Afficher chaque commande
-          
-          echo "=== Compiling assembly files ==="
-          for f in $(find kernel -name '*.S'); do
-            echo "Compiling $f..."
-            gcc -m64 -Ikernel/include -c "$f" -o "build/$(basename "$f" .S).o" 2>&1 || { echo "FAILED: $f"; exit 1; }
-          done
-          
+          echo "=== Running make with debug flags ==="
+          make clean 2>&1 || echo "make clean failed"
           echo ""
-          echo "=== Compiling C files ==="
-          for f in $(find kernel -name '*.c'); do
-            echo "Compiling $f..."
-            gcc -std=gnu11 -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -m64 -mcmodel=kernel -mno-red-zone -O2 -Wall -Wextra -Ikernel/include -c "$f" -o "build/$(basename "$f" .c).o" 2>&1 || { echo "FAILED: $f"; exit 1; }
-          done
-          
-          echo ""
-          echo "=== Linking ==="
-          ld -m elf_x86_64 -T kernel/arch/x86_64/linker.ld -nostdlib -z noexecstack -o build/seuli-kernel.elf build/*.o 2>&1 || exit 1
-          
+          echo "=== Running make with V=1 (verbose) ==="
+          make V=1 2>&1 || { echo "MAKE FAILED"; exit 1; }
           echo ""
           echo "=== Success ==="
           ls -lh build/seuli-kernel.elf
         continue-on-error: true
 
-      - name: Show build artifacts
+      - name: Show Makefile content
         if: always()
         run: |
-          echo "=== Build directory contents ==="
-          ls -la build/ 2>/dev/null || echo "build/ does not exist"
-          echo ""
-          echo "=== Object files ==="
-          file build/*.o 2>/dev/null || echo "no .o files"
+          echo "=== Makefile ==="
+          cat Makefile
