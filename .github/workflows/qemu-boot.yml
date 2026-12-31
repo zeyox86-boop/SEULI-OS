@@ -47,23 +47,14 @@ jobs:
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
         run: |
-          echo "=== make clean ==="
-          make clean 2>&1 || { echo "make clean FAILED"; exit 1; }
-          echo ""
-          echo "=== make ==="
-          make 2>&1 || { echo "make FAILED"; exit 1; }
-          echo ""
-          echo "=== Check ELF exists ==="
-          ls -lh build/seuli-kernel.elf || { echo "ELF not found"; exit 1; }
-          echo ""
-          echo "=== ELF Info ==="
-          readelf -h build/seuli-kernel.elf | grep -E "Class|Machine|Entry|Type" || echo "readelf -h failed"
-          echo ""
-          echo "=== Segments ==="
-          readelf -l build/seuli-kernel.elf | grep -E "LOAD|Type" || echo "readelf -l failed"
-          echo ""
-          echo "=== Header MB2 ==="
-          python3 scripts/check_kernel.py build/seuli-kernel.elf || { echo "check_kernel.py FAILED"; exit 1; }
+          echo "=== Starting compilation ==="
+          make clean
+          make
+          echo "=== Compilation complete ==="
+          ls -lh build/
+          echo "=== Running check_kernel.py ==="
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
+          echo "=== All checks passed ==="
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
