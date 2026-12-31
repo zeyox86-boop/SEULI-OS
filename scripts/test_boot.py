@@ -123,7 +123,19 @@ def scan_uart_patterns(path: Path) -> tuple[list[int], list[int]]:
 
 
 def find_idle_hlt(path: Path) -> int:
-    """Adresse du `hlt` de la boucle idle du noyau (sti; hlt; cli; jmp)."""
+    """Adresse virtuelle du `hlt` de la boucle idle de kernel_main.
+    Utilise nm pour localiser kernel_main, puis cherche dans sa plage."""
+    import subprocess
+    nm_out = subprocess.check_output(["nm", str(path)], text=True)
+    kmain_vaddr = None
+    for line in nm_out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == "kernel_main":
+            kmain_vaddr = int(parts[0], 16)
+            break
+    if kmain_vaddr is None:
+        raise RuntimeError("kernel_main introuvable via nm")
+
     data = path.read_bytes()
     phoff, = struct.unpack_from("<Q", data, 0x20)
     phentsize, phnum = struct.unpack_from("<HH", data, 0x36)
@@ -131,10 +143,14 @@ def find_idle_hlt(path: Path) -> int:
         p_type, _f, p_off, p_vaddr, _p, p_filesz, _m, _a = \
             struct.unpack_from("<IIQQQQQQ", data, phoff + i * phentsize)
         if p_type == 1 and p_vaddr >= 0xFFFF000000000000:
-            k = data[p_off:p_off + p_filesz].find(b"\xfb\xf4\xfa\xeb")
-            if k >= 0:
-                return p_vaddr + k + 1  # adresse virtuelle du hlt
-    raise RuntimeError("boucle idle introuvable")
+            seg = data[p_off:p_off + p_filesz]
+            # Offset de kernel_main dans le segment
+            km_offset = kmain_vaddr - p_vaddr
+            # Chercher la boucle idle dans kernel_main (max 4 KiB)
+            k = seg.find(b"\xfb\xf4\xfa\xeb", km_offset)
+            if k >= 0 and k < km_offset + 4096:
+                return p_vaddr + k + 1
+    raise RuntimeError("boucle idle introuvable dans kernel_main")
 
 
 def setup_memory(uc: Uc, entry: int, mb2: bytes) -> None:
@@ -204,6 +220,12 @@ def main() -> int:
     entry, = struct.unpack_from("<Q", elf_data, 0x18)
 
     idle_hlt = find_idle_hlt(ELF)
+    # L'adresse virtuelle idle_hlt est dans le segment .text higher-half.
+    # Adresse physique = idle_hlt - 0xFFFFFFFF80000000 + KERNEL_LMA (0x100000)
+    # Mais le segment .text est à paddr=0x112000 dans l'ELF, pas 0x100000.
+    # On calcule : paddr = idle_hlt - vaddr_text + paddr_text
+    # Simplification : le .text commence à 0xFFFFFFFF80112000 virtuel, 0x112000 physique.
+    idle_hlt_phys = idle_hlt - 0xFFFFFFFF80112000 + 0x112000
     a = phase_a(mb2, entry)
     print(f"[TEST] Phase A (32-bit) OK : EIP=0x{a['eip']:x} ESP=0x{a['esp']:x} "
           f"CR0=0x{a['cr0']:x} CR3=0x{a['cr3']:x} CR4=0x{a['cr4']:x}")
@@ -246,7 +268,7 @@ def main() -> int:
     # Unicorn n'émule pas le PIT 8253 : on remplace le `hlt` de la boucle idle
     # par `int $32` (IRQ0) afin que l'ISR du noyau s'exécute normalement.
     # L'adresse virtuelle 0xFFFFFFFF80112db9 mappe vers la frame physique 0x112db9.
-    uc.mem_write(0x112DB9, b"\xcd\x20")  # `int $32` au lieu de `hlt`
+    uc.mem_write(idle_hlt_phys, b"\xcd\x20")  # `int $32` au lieu de `hlt`
     uc.reg_write(UC_X86_REG_CR0, a["cr0"])
     uc.reg_write(UC_X86_REG_CR3, a["cr3"])
     uc.reg_write(UC_X86_REG_CR4, a["cr4"])
@@ -300,9 +322,12 @@ def main() -> int:
             u.emu_stop()
 
     uc.hook_add(UC_HOOK_INSN, hook_out, None, 1, 0, UC_X86_INS_OUT)
-    serial_lo = min(x for x in lsr_tests if x >= 0xFFFFFFFF80112B00) - 16
-    serial_hi = max(x for x in lsr_tests if x <= 0xFFFFFFFF80112D00) + 16
-    uc.hook_add(UC_HOOK_CODE, hook_code_io, None, serial_lo, serial_hi)
+    if lsr_tests:
+        serial_lo = min(lsr_tests) - 16
+        serial_hi = max(lsr_tests) + 16
+        uc.hook_add(UC_HOOK_CODE, hook_code_io, None, serial_lo, serial_hi)
+    else:
+        uc.hook_add(UC_HOOK_CODE, hook_code_io, None, 0xFFFFFFFF80112000, 0xFFFFFFFF80120000)
     uc.hook_add(UC_HOOK_INTR, hook_intr)
 
     # Reprise sur les arrêts prématurés d'Unicorn (quirk de translation de blocs).

@@ -104,7 +104,7 @@ uint64_t scheduler_tick(struct registers *regs) {
     }
 
     if (!started) {
-        /* Premier tick : la tâche de boot devient le processus idle (pid 0). */
+        /* Premier tick : le contexte de boot devient le processus idle (pid 0). */
         procs[0].pid = 0;
         copy_name(procs[0].name, "seuli-idle");
         procs[0].state = PROC_RUNNING;
@@ -112,7 +112,9 @@ uint64_t scheduler_tick(struct registers *regs) {
         procs[0].saved_rsp = (uint64_t)(uintptr_t)regs;
         current_index = 0;
         started = 1;
-        return cur->saved_rsp;
+        /* cur est NULL au premier tick (current_index était -1) : on reste
+         * sur le cadre d'interruption capturé par le CPU. */
+        return (uint64_t)(uintptr_t)regs;
     }
 
     int next_i = next_ready(current_index);

@@ -11,6 +11,11 @@
 #include "interrupts.h"
 #include "syscalls.h"
 #include "process.h"
+#include "driver.h"
+#include "ata.h"
+#include "seulifs.h"
+#include "vfs.h"
+#include "rtl8139.h"
 
 extern char _text_start[], _text_end[], _rodata_start[], _rodata_end[];
 extern char _data_start[], _data_end[], _bss_start[], _bss_end[];
@@ -93,6 +98,16 @@ void kernel_main(uint32_t magic, uint64_t mb2_info) {
     interrupts_init();
     syscalls_init();
     scheduler_init();
+
+    /* Phase 2 : pilotes, stockage, FS, réseau. */
+    vfs_init();
+    driver_probe_all();
+    ata_init();
+    struct ata_device *disk = ata_get_primary_master();
+    if (disk && seulifs_mount(disk) != 0) {
+        console_write("[FS] pas de SEULIFS valide — formatage de démonstration\\n");
+        seulifs_format(disk, "SEULI-ROOT");
+    }
 
     console_write("[BOOT] SEULI KERNEL initialise avec succes\n");
     console_write("[BOOT] preemption activee (PIT 100 Hz), anneau 0\n");
