@@ -40,22 +40,35 @@ jobs:
 
       - name: Try compile step by step
         run: |
+          mkdir -p build logs
           set -x  # Afficher chaque commande
-          mkdir -p build
+          exec > >(tee logs/build.log) 2>&1
+          
           echo "=== Compiling assembly files ==="
           for f in $(find kernel -name '*.S'); do
             echo "Compiling $f..."
-            gcc -m64 -Ikernel/include -c "$f" -o "build/$(basename "$f" .S).o" || exit 1
+            gcc -m64 -Ikernel/include -c "$f" -o "build/$(basename "$f" .S).o" || { echo "FAILED: $f"; exit 1; }
           done
+          
           echo ""
           echo "=== Compiling C files ==="
           for f in $(find kernel -name '*.c'); do
             echo "Compiling $f..."
-            gcc -std=gnu11 -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -m64 -mcmodel=kernel -mno-red-zone -O2 -Wall -Wextra -Ikernel/include -c "$f" -o "build/$(basename "$f" .c).o" || exit 1
+            gcc -std=gnu11 -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -m64 -mcmodel=kernel -mno-red-zone -O2 -Wall -Wextra -Ikernel/include -c "$f" -o "build/$(basename "$f" .c).o" || { echo "FAILED: $f"; exit 1; }
           done
+          
           echo ""
           echo "=== Linking ==="
           ld -m elf_x86_64 -T kernel/arch/x86_64/linker.ld -nostdlib -z noexecstack -o build/seuli-kernel.elf build/*.o || exit 1
+          
           echo ""
           echo "=== Success ==="
           ls -lh build/seuli-kernel.elf
+
+      - name: Upload debug logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-build-logs
+          path: logs/
+          retention-days: 7
