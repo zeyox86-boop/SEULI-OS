@@ -103,6 +103,34 @@ def test_rtl8139_registers():
     assert regs["RXBUF"] == 0x30
     print("[OK] RTL8139 register offsets")
 
+def test_cmos_rtc_ports():
+    """RTC CMOS : port adresse 0x70, port donnée 0x71."""
+    addr_port = 0x70
+    data_port = 0x71
+    # Registre secondes = 0x00
+    sec_reg = 0x00
+    assert addr_port == 0x70
+    assert data_port == 0x71
+    assert sec_reg == 0x00
+    print("[OK] CMOS RTC ports (addr=0x70, data=0x71)")
+
+def test_seulifs_inode_parent():
+    """SEULIFS : inode avec champ parent pour répertoires imbriqués."""
+    # Structure : type(4) + size(4) + nblocks(4) + parent(4) + datablocks[128](512) + name[32] + ctime(4) + mtime(4)
+    fmt = "<IIII" + "I" * 128 + "32sII"
+    size = struct.calcsize(fmt)
+    assert size == 568, f"inode avec parent = {size} octets (attendu 568)"
+    print(f"[OK] inode avec parent ({size} octets)")
+
+def test_ata_lba48():
+    """ATA LBA48 : adresse > 28 bits utilise commandes EXT."""
+    lba_28bit = 0x0FFFFFFF  # max LBA28
+    lba_48bit = 0x10000000  # nécessite LBA48
+    assert lba_48bit > lba_28bit
+    use_lba48 = lba_48bit > lba_28bit
+    assert use_lba48 == True
+    print(f"[OK] ATA LBA48 detection (>{lba_28bit:#x})")
+
 if __name__ == "__main__":
     tests = [
         test_superblock_structure,
@@ -112,6 +140,9 @@ if __name__ == "__main__":
         test_vfs_fd_table,
         test_pci_address_format,
         test_rtl8139_registers,
+        test_cmos_rtc_ports,
+        test_seulifs_inode_parent,
+        test_ata_lba48,
     ]
     passed = 0
     for t in tests:

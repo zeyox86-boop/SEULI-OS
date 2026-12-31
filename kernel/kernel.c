@@ -16,6 +16,7 @@
 #include "seulifs.h"
 #include "vfs.h"
 #include "rtl8139.h"
+#include "rtc.h"
 
 extern char _text_start[], _text_end[], _rodata_start[], _rodata_end[];
 extern char _data_start[], _data_end[], _bss_start[], _bss_end[];
@@ -102,6 +103,7 @@ void kernel_main(uint32_t magic, uint64_t mb2_info) {
     /* Phase 2 : pilotes, stockage, FS, réseau. */
     vfs_init();
     driver_probe_all();
+    rtc_init();
     ata_init();
     struct ata_device *disk = ata_get_primary_master();
     if (disk && seulifs_mount(disk) != 0) {

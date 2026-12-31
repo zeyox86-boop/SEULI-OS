@@ -74,6 +74,28 @@ void seulifs_format(struct ata_device *dev, const char *label) {
     /* Marquer le bloc 0 (superblock) comme utilisé. */
     bit_set(block_bitmap, 0, 1);
     super.free_blocks--;
+
+    /* Créer le répertoire root (inode 0). */
+    struct seulifs_inode root;
+    root.type = SEULIFS_FT_DIR;
+    root.size = 0;
+    root.nblocks = 0;
+    root.parent = 0;
+    root.ctime = 0;
+    root.mtime = 0;
+    for (int i = 0; i < SEULIFS_MAX_NAME; i++) root.name[i] = 0;
+    for (int i = 0; i < SEULIFS_MAX_DATABLK_PER_FILE; i++) root.datablocks[i] = 0;
+
+    /* Écrire l'inode root. */
+    uint32_t root_block = super.inode_table_start;
+    uint8_t root_buf[SEULIFS_BLOCK_SIZE];
+    for (int i = 0; i < SEULIFS_BLOCK_SIZE; i++) root_buf[i] = 0;
+    for (int i = 0; i < (int)sizeof(root); i++) root_buf[i] = ((uint8_t *)&root)[i];
+    if (write_block(root_block, root_buf) == 0) {
+        bit_set(inode_bitmap, 0, 1);
+        super.free_inodes--;
+        console_write("[FS] répertoire root créé (inode 0)\\n");
+    }
 }
 
 int seulifs_mount(struct ata_device *dev) {
@@ -151,6 +173,7 @@ int seulifs_create_file(const char *name, const void *data, uint32_t size) {
     in->type = SEULIFS_FT_FILE;
     in->size = size;
     in->nblocks = nblocks;
+    in->parent = 0; /* root par défaut */
     in->ctime = 0; /* TODO : horloge système */
     in->mtime = 0;
     for (int i = 0; i < SEULIFS_MAX_NAME && name[i]; i++) in->name[i] = name[i];
@@ -199,9 +222,67 @@ int seulifs_read_file(const char *name, void *buf, uint32_t size) {
 }
 
 int seulifs_delete_file(const char *name) {
-    (void)name;
-    console_write("[FS] delete : non implémenté Phase 2\\n");
+    if (!name || !fs_dev) return -1;
+
+    for (uint32_t i = 0; i < super.total_inodes; i++) {
+        if (!bit_get(inode_bitmap, i)) continue;
+        struct seulifs_inode *in = read_inode(i);
+        if (!in) continue;
+        if (in->type != SEULIFS_FT_FILE) continue;
+
+        int match = 1;
+        for (int j = 0; j < SEULIFS_MAX_NAME; j++) {
+            if (in->name[j] != name[j]) { match = 0; break; }
+            if (!name[j]) break;
+        }
+        if (!match) continue;
+
+        /* Libérer les blocs de données. */
+        for (uint32_t b = 0; b < in->nblocks; b++) {
+            uint32_t blk = in->datablocks[b];
+            bit_set(block_bitmap, blk - super.data_start, 0);
+            super.free_blocks++;
+        }
+
+        /* Libérer l'inode. */
+        in->type = SEULIFS_FT_FREE;
+        bit_set(inode_bitmap, i, 0);
+        super.free_inodes++;
+
+        console_printf("[FS] fichier supprimé : %s (inode %u)\\n", name, i);
+        return 0;
+    }
+    console_printf("[FS] fichier introuvable : %s\\n", name);
     return -1;
+}
+
+int seulifs_mkdir(const char *name, uint32_t parent_idx) {
+    if (!name || !fs_dev) return -1;
+
+    int idx = find_free_inode();
+    if (idx < 0) {
+        console_write("[FS] plus d'inodes libres\\n");
+        return -1;
+    }
+
+    struct seulifs_inode *in = read_inode((uint32_t)idx);
+    if (!in || in->type != SEULIFS_FT_FREE) return -1;
+
+    in->type = SEULIFS_FT_DIR;
+    in->size = 0;
+    in->nblocks = 0;
+    in->parent = parent_idx;
+    in->ctime = 0;
+    in->mtime = 0;
+    for (int i = 0; i < SEULIFS_MAX_DATABLK_PER_FILE; i++) in->datablocks[i] = 0;
+    for (int i = 0; i < SEULIFS_MAX_NAME; i++) in->name[i] = (i < (int)kstrlen(name)) ? name[i] : 0;
+    in->name[SEULIFS_MAX_NAME - 1] = 0;
+
+    bit_set(inode_bitmap, (uint32_t)idx, 1);
+    super.free_inodes--;
+
+    console_printf("[FS] répertoire créé : %s (inode %u, parent %u)\\n", name, idx, parent_idx);
+    return 0;
 }
 
 int seulifs_list_files(char names[][SEULIFS_MAX_NAME], int max) {

@@ -48,11 +48,10 @@ static void ata_pio_read_sectors(struct ata_device *dev, uint64_t lba, uint8_t c
     outb(dev->base + ATA_REG_LBA2, (uint8_t)((lba >> 16) & 0xFF));
 
     if (use_lba48) {
-        outb(dev->base + ATA_REG_SECCOUNT0, (uint8_t)(count)); /* déjà écrit, mais LBA48 veut 2 writes */
         outb(dev->base + ATA_REG_LBA0, (uint8_t)((lba >> 24) & 0xFF));
         outb(dev->base + ATA_REG_LBA1, (uint8_t)((lba >> 32) & 0xFF));
         outb(dev->base + ATA_REG_LBA2, (uint8_t)((lba >> 40) & 0xFF));
-        outb(dev->base + ATA_REG_COMMAND, ATA_CMD_READ_SECTORS); /* réutilise READ en LBA48 si 0x24 — simplifié ici */
+        outb(dev->base + ATA_REG_COMMAND, 0x24); /* READ SECTORS EXT (LBA48) */
     } else {
         outb(dev->base + ATA_REG_COMMAND, ATA_CMD_READ_SECTORS);
     }
@@ -65,9 +64,34 @@ static void ata_pio_read_sectors(struct ata_device *dev, uint64_t lba, uint8_t c
     }
 }
 
-static void swap_bytes(char *s, int len) {
-    for (int i = 0; i < len; i += 2) { char t = s[i]; s[i] = s[i+1]; s[i+1] = t; }
-    s[len] = '\0';
+static void ata_pio_write_sectors(struct ata_device *dev, uint64_t lba, uint8_t count, const void *buf) {
+    const uint8_t *src = (const uint8_t *)buf;
+    int use_lba48 = dev->lba48 && lba > 0x0FFFFFFF;
+
+    outb(dev->base + ATA_REG_DRIVE,
+         (use_lba48 ? 0x40 : 0xE0) | (dev->slave << 4) | (uint8_t)((lba >> 24) & 0x0F));
+    outb(dev->base + ATA_REG_SECCOUNT0, count);
+    outb(dev->base + ATA_REG_LBA0, (uint8_t)(lba & 0xFF));
+    outb(dev->base + ATA_REG_LBA1, (uint8_t)((lba >> 8) & 0xFF));
+    outb(dev->base + ATA_REG_LBA2, (uint8_t)((lba >> 16) & 0xFF));
+
+    if (use_lba48) {
+        outb(dev->base + ATA_REG_LBA0, (uint8_t)((lba >> 24) & 0xFF));
+        outb(dev->base + ATA_REG_LBA1, (uint8_t)((lba >> 32) & 0xFF));
+        outb(dev->base + ATA_REG_LBA2, (uint8_t)((lba >> 40) & 0xFF));
+        outb(dev->base + ATA_REG_COMMAND, 0x34); /* WRITE SECTORS EXT (LBA48) */
+    } else {
+        outb(dev->base + ATA_REG_COMMAND, ATA_CMD_WRITE_SECTORS);
+    }
+
+    for (uint8_t s = 0; s < count; s++) {
+        ata_wait_bsy(dev->base);
+        if (ata_wait_drq(dev->base) != 0) return;
+        const uint16_t *w = (const uint16_t *)(src + s * ATA_SECTOR_SIZE);
+        for (int i = 0; i < 256; i++) outw(dev->base, w[i]);
+        /* Cache flush après chaque secteur en PIO. */
+        ata_wait_bsy(dev->base);
+    }
 }
 
 static void ata_identify(struct ata_device *dev) {
@@ -146,10 +170,8 @@ int ata_read_sectors(struct ata_device *dev, uint64_t lba, uint8_t count, void *
 int ata_write_sectors(struct ata_device *dev, uint64_t lba, uint8_t count, const void *buf) {
     if (!dev || !dev->present) return -1;
     if (lba + count > dev->sectors) return -1;
-    /* Écriture PIO : même protocole avec ATA_CMD_WRITE_SECTORS.
-     * Non implémentée dans cette version — à ajouter avec polling DRQ/BSY. */
-    (void)buf;
-    return -1; /* ENOSYS Phase 2 */
+    ata_pio_write_sectors(dev, lba, count, buf);
+    return 0;
 }
 
 struct ata_device *ata_get_primary_master(void) { return devices[0].present ? &devices[0] : NULL; }

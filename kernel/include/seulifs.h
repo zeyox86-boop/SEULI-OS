@@ -43,6 +43,7 @@ struct seulifs_inode {
     uint32_t type;                /* FT_FILE, FT_DIR, FT_FREE */
     uint32_t size;                /* taille en octets */
     uint32_t nblocks;             /* nombre de blocs de données alloués */
+    uint32_t parent;              /* index du répertoire parent (0 = root) */
     uint32_t datablocks[SEULIFS_MAX_DATABLK_PER_FILE]; /* pointeurs directs */
     char     name[SEULIFS_MAX_NAME];
     uint32_t ctime;               /* timestamp de création (secondes) */
@@ -62,6 +63,7 @@ int         seulifs_mount(struct ata_device *dev);
 int         seulifs_create_file(const char *name, const void *data, uint32_t size);
 int         seulifs_read_file(const char *name, void *buf, uint32_t size);
 int         seulifs_delete_file(const char *name);
+int         seulifs_mkdir(const char *name, uint32_t parent_idx);
 int         seulifs_list_files(char names[][SEULIFS_MAX_NAME], int max);
 struct seulifs_super *seulifs_get_super(void);
 
