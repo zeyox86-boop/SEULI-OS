@@ -58,23 +58,7 @@ jobs:
           readelf -l build/seuli-kernel.elf | grep -E "LOAD|Type"
           echo ""
           echo "=== Header MB2 ==="
-          python3 -c "
-          import struct
-          d = open('build/seuli-kernel.elf','rb').read()
-          m = struct.pack('<I', 0xE85250D9)
-          p = d.find(m)
-          if p >= 0:
-              h = struct.unpack('<IIII', d[p:p+16])
-              cs = -(h[0]+h[1]+h[2]) & 0xFFFFFFFF
-              print(f'  Offset: {p} (OK < 32768)')
-              print(f'  Magic:  {h[0]:#010x}')
-              print(f'  Arch:   {h[1]} (0=i386)')
-              print(f'  Size:   {h[2]}')
-              print(f'  Checksum: {h[3]:#010x} (expected {cs:#010x}) OK={h[3]==cs}')
-          else:
-              print('  ERREUR: header Multiboot2 non trouvé!')
-              exit(1)
-          "
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
