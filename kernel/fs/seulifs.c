@@ -161,15 +161,29 @@ int seulifs_create_file(const char *name, const void *data, uint32_t size) {
     uint32_t nblocks = (size + SEULIFS_BLOCK_SIZE - 1) / SEULIFS_BLOCK_SIZE;
     if (nblocks > SEULIFS_MAX_DATABLK_PER_FILE) nblocks = SEULIFS_MAX_DATABLK_PER_FILE;
 
+    uint8_t tmpblk[SEULIFS_BLOCK_SIZE];
     for (uint32_t b = 0; b < nblocks; b++) {
         int blk = find_free_block();
-        if (blk < 0) { console_write("[FS] plus de blocs\\n"); return -1; }
+        if (blk < 0) { console_write("[FS] plus de blocs\n"); return -1; }
         in->datablocks[b] = (uint32_t)blk;
         bit_set(block_bitmap, (uint32_t)blk - super.data_start, 1);
         super.free_blocks--;
+        /* Écrire les données dans le bloc. */
+        for (uint32_t i = 0; i < SEULIFS_BLOCK_SIZE; i++) tmpblk[i] = 0;
+        if (data) {
+            uint32_t offset = b * SEULIFS_BLOCK_SIZE;
+            if (offset < size) {
+                uint32_t take = size - offset;
+                if (take > SEULIFS_BLOCK_SIZE) take = SEULIFS_BLOCK_SIZE;
+                kmemcpy(tmpblk, (const uint8_t *)data + offset, take);
+            }
+        }
+        if (write_block((uint32_t)blk, tmpblk) != 0) {
+            console_write("[FS] write_block ENOSYS\n");
+        }
     }
 
-    /* Remplir l'inode. */
+        /* Remplir l'inode. */
     in->type = SEULIFS_FT_FILE;
     in->size = size;
     in->nblocks = nblocks;

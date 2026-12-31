@@ -7,6 +7,8 @@
 #include "process.h"
 #include "pmm.h"
 #include "console.h"
+#include "vfs.h"
+#include "rtc.h"
 
 uint64_t kernel_tss_rsp0;
 uint64_t syscall_saved_rcx;
@@ -68,6 +70,26 @@ void syscall_dispatch(struct registers *regs) {
         }
         break;
     }
+    case SYS_SLEEP: {
+        if (regs->rdi > 0 && regs->rdi < 10000) {
+            timer_sleep(regs->rdi);
+            ret = 0;
+        }
+        break;
+    }
+    case SYS_OPEN:
+    case SYS_CLOSE:
+    case SYS_READ:
+    case SYS_LSEEK:
+    case SYS_MKDIR:
+    case SYS_UNLINK:
+        /* Syscalls VFS — Phase 3 : à implémenter avec isolation Ring 3 */
+        ret = (uint64_t)-38; /* ENOSYS */
+        break;
+    case SYS_EXEC:
+        /* Chargement ELF — Phase 3 : à implémenter avec espace utilisateur */
+        ret = (uint64_t)-38;
+        break;
     default:
         break;
     }
