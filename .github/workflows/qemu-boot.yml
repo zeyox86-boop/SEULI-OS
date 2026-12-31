@@ -30,14 +30,9 @@ jobs:
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
         run: |
-          echo "=== Starting compilation ==="
           make clean
           make
-          echo "=== Compilation complete ==="
           ls -lh build/
-          echo "=== Running check_kernel.py ==="
-          python3 scripts/check_kernel.py build/seuli-kernel.elf
-          echo "=== All checks passed ==="
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
