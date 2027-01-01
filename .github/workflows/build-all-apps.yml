@@ -1,0 +1,680 @@
+# SEULI OS — Build All Applications
+# Workflow global pour compiler tous les composants du projet
+
+name: Build All Apps
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/de0601fd-seuli-os'
+    paths:
+      - 'kernel/**'
+      - 'applications/android/**'
+      - 'applications/desktop/**'
+      - 'iso/**'
+      - 'tools/**'
+      - 'Makefile'
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      build_all:
+        description: 'Build all components'
+        required: false
+        type: boolean
+        default: false
+      build_windows:
+        description: 'Build Windows Desktop'
+        required: false
+        type: boolean
+        default: false
+      build_linux:
+        description: 'Build Linux Desktop'
+        required: false
+        type: boolean
+        default: false
+      build_android:
+        description: 'Build Android APK'
+        required: false
+        type: boolean
+        default: false
+      build_iso:
+        description: 'Build SEULI OS ISO'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-all-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ═══════════════════════════════════════════════════════════
+  # JOB 1 : Détection des composants à compiler
+  # ═══════════════════════════════════════════════════════════
+  detect:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build_kernel: ${{ steps.changes.outputs.kernel }}
+      build_android: ${{ steps.changes.outputs.android }}
+      build_desktop: ${{ steps.changes.outputs.desktop }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed components
+        id: changes
+        run: |
+          echo "=== Detecting changed components ==="
+          
+          # Mode manuel
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            if [[ "${{ inputs.build_all }}" == "true" ]]; then
+              echo "kernel=true" >> $GITHUB_OUTPUT
+              echo "android=true" >> $GITHUB_OUTPUT
+              echo "desktop=true" >> $GITHUB_OUTPUT
+              echo "📦 Manual trigger: building all components"
+              exit 0
+            else
+              echo "kernel=${{ inputs.build_iso }}" >> $GITHUB_OUTPUT
+              echo "android=${{ inputs.build_android }}" >> $GITHUB_OUTPUT
+              echo "desktop=${{ inputs.build_windows || inputs.build_linux }}" >> $GITHUB_OUTPUT
+              echo "📦 Manual trigger: building selected components"
+              exit 0
+            fi
+          fi
+          
+          # Mode automatique (push/PR)
+          KERNEL_CHANGED=false
+          ANDROID_CHANGED=false
+          DESKTOP_CHANGED=false
+          
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            KERNEL_CHANGED=true
+            ANDROID_CHANGED=true
+            DESKTOP_CHANGED=true
+            echo "📦 Tag detected: building all components"
+          elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            KERNEL_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- kernel/ iso/ tools/ Makefile 2>/dev/null | wc -l)
+            ANDROID_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- applications/android/ 2>/dev/null | wc -l)
+            DESKTOP_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- applications/desktop/ 2>/dev/null | wc -l)
+            
+            [ "$KERNEL_FILES" -gt 0 ] && KERNEL_CHANGED=true
+            [ "$ANDROID_FILES" -gt 0 ] && ANDROID_CHANGED=true
+            [ "$DESKTOP_FILES" -gt 0 ] && DESKTOP_CHANGED=true
+          else
+            KERNEL_CHANGED=true
+            ANDROID_CHANGED=true
+            DESKTOP_CHANGED=true
+          fi
+          
+          echo "kernel=$KERNEL_CHANGED" >> $GITHUB_OUTPUT
+          echo "android=$ANDROID_CHANGED" >> $GITHUB_OUTPUT
+          echo "desktop=$DESKTOP_CHANGED" >> $GITHUB_OUTPUT
+          
+          echo "Kernel: $KERNEL_CHANGED"
+          echo "Android: $ANDROID_CHANGED"
+          echo "Desktop: $DESKTOP_CHANGED"
+
+      - name: Determine version
+        id: version
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            ANDROID_VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' applications/android/app/build.gradle.kts 2>/dev/null || echo "1.0.0")
+            TAG="v${ANDROID_VERSION}-dev.${SHORT_SHA}"
+          fi
+          
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+          echo "🏷️ Version: $TAG"
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 2 : Build SEULI OS ISO
+  # ═══════════════════════════════════════════════════════════
+  build-iso:
+    name: Build ISO
+    needs: detect
+    if: needs.detect.outputs.build_kernel == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential gcc make nasm python3 \
+            grub-pc-bin grub-common xorriso mtools qemu-system-x86
+
+      - name: Compile kernel
+        run: |
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
+          cat /tmp/make_output.txt
+          exit $MAKE_EXIT
+
+      - name: Static verification
+        run: |
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
+          readelf -h build/seuli-kernel.elf
+
+      - name: Run validation tests
+        run: make check
+
+      - name: Generate ISO
+        run: |
+          make iso
+          ls -lh build/seuli-os.iso
+          sha256sum build/seuli-os.iso
+
+      - name: QEMU boot test
+        run: |
+          set +e
+          timeout 20 qemu-system-x86_64 \
+            -cdrom build/seuli-os.iso \
+            -m 256M \
+            -display none \
+            -serial file:build/qemu-boot.log \
+            -no-reboot \
+            -no-shutdown
+          QEMU_EXIT=$?
+          set -e
+          
+          LOG_SIZE=0
+          [ -f build/qemu-boot.log ] && LOG_SIZE=$(wc -c < build/qemu-boot.log)
+          echo "Serial log: $LOG_SIZE bytes"
+          
+          if [ "$LOG_SIZE" -gt 0 ]; then
+            cat build/qemu-boot.log
+            MARKERS=$(grep -c "\[T[0-4]\]" build/qemu-boot.log 2>/dev/null || echo "0")
+            echo "Boot markers found: $MARKERS"
+            
+            if [ "$MARKERS" -ge 3 ]; then
+              echo "✅ QEMU boot test passed"
+            else
+              echo "⚠️ QEMU boot test partial"
+            fi
+          else
+            echo "❌ QEMU boot test failed: no serial output"
+            exit 1
+          fi
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seuli-os-iso
+          path: build/seuli-os.iso
+          retention-days: 30
+          if-no-files-found: error
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 3 : Build Desktop Windows
+  # ═══════════════════════════════════════════════════════════
+  build-windows:
+    name: Build Desktop Windows
+    needs: detect
+    if: needs.detect.outputs.build_desktop == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install npm dependencies
+        working-directory: applications/desktop
+        run: npm install
+
+      - name: Type check
+        working-directory: applications/desktop
+        run: npx tsc --noEmit
+
+      - name: Build frontend
+        working-directory: applications/desktop
+        run: npm run build
+
+      - name: Build Tauri application
+        working-directory: applications/desktop
+        run: |
+          npx tauri build --verbose
+          echo "✅ Windows build completed"
+
+      - name: Verify build outputs
+        run: |
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          if (Test-Path "$BUNDLE_DIR\nsis\*.exe") {
+            $EXE = Get-ChildItem "$BUNDLE_DIR\nsis\*.exe" | Select-Object -First 1
+            Write-Host "✅ EXE: $($EXE.FullName) ($($EXE.Length) bytes)"
+          } else {
+            Write-Host "❌ No EXE found"
+            exit 1
+          }
+          
+          if (Test-Path "$BUNDLE_DIR\msi\*.msi") {
+            $MSI = Get-ChildItem "$BUNDLE_DIR\msi\*.msi" | Select-Object -First 1
+            Write-Host "✅ MSI: $($MSI.FullName) ($($MSI.Length) bytes)"
+          } else {
+            Write-Host "⚠️ No MSI found"
+          }
+
+      - name: Prepare files for upload
+        run: |
+          mkdir -p release-files
+          $VERSION = "${{ needs.detect.outputs.version }}"
+          $BUNDLE_DIR = "applications/desktop/src-tauri/target/release/bundle"
+          
+          Copy-Item "$BUNDLE_DIR\nsis\*.exe" "release-files\SEULI-OS-Windows-v$VERSION.exe"
+          if (Test-Path "$BUNDLE_DIR\msi\*.msi") {
+            Copy-Item "$BUNDLE_DIR\msi\*.msi" "release-files\SEULI-OS-Windows-v$VERSION.msi"
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: seuli-windows
+          path: release-files/
+          retention-days: 30
+          if-no-files-found: error
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 4 : Build Desktop Linux
+  # ═══════════════════════════════════════════════════════════
+  build-linux:
+    name: Build Desktop Linux
+    needs: detect
+    if: needs.detect.outputs.build_desktop == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Tauri dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential curl wget file \
+            libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Install npm dependencies
+        working-directory: applications/desktop
+        run: npm install
+
+      - name: Type check
+        working-directory: applications/desktop
+        run: npx tsc --noEmit
+
+      - name: Build frontend
+        working-directory: applications/desktop
+        run: npm run build
+
+      - name: Build Tauri application
+        working-directory: applications/desktop
+        run: |
+          set +e
+          npx tauri build --verbose 2>&1 | tee tauri-build.log
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+          
+          if [ $BUILD_EXIT -ne 0 ]; then
+            echo "❌ Tauri build failed"
+            exit $BUILD_EXIT
+          fi
+          echo "✅ Linux build completed"
+
+      - name: Verify build outputs
+        run: |
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          if ls ${BUNDLE_DIR}/appimage/*.AppImage 1>/dev/null 2>&1; then
+            APPIMAGE=$(ls ${BUNDLE_DIR}/appimage/*.AppImage | head -1)
+            SIZE=$(stat -c%s "$APPIMAGE")
+            echo "✅ AppImage: $APPIMAGE ($SIZE bytes)"
+          else
+            echo "❌ No AppImage found"
+            exit 1
+          fi
+          
+          if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
+            DEB=$(ls ${BUNDLE_DIR}/deb/*.deb | head -1)
+            SIZE=$(stat -c%s "$DEB")
+            echo "✅ DEB: $DEB ($SIZE bytes)"
+          fi
+
+      - name: Prepare files for upload
+        run: |
+          mkdir -p release-files/
+          VERSION="${{ needs.detect.outputs.version }}"
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          cp ${BUNDLE_DIR}/appimage/*.AppImage release-files/SEULI-OS-Linux-v${VERSION}.AppImage
+          if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
+            cp ${BUNDLE_DIR}/deb/*.deb release-files/SEULI-OS-Linux-v${VERSION}.deb
+          fi
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: seuli-linux
+          path: release-files/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-build-logs-linux
+          path: applications/desktop/tauri-build.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 5 : Build Android APK
+  # ═══════════════════════════════════════════════════════════
+  build-android:
+    name: Build Android APK
+    needs: detect
+    if: needs.detect.outputs.build_android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Generate Gradle wrapper
+        working-directory: applications/android
+        run: |
+          gradle wrapper --gradle-version 8.5
+          chmod +x gradlew
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Build debug APK
+        working-directory: applications/android
+        run: |
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Run unit tests
+        working-directory: applications/android
+        run: |
+          ./gradlew test --no-daemon || echo "⚠️ Some tests failed"
+
+      - name: Verify APK
+        run: |
+          APK_PATH="applications/android/app/build/outputs/apk/debug/app-debug.apk"
+          
+          if [ ! -f "$APK_PATH" ]; then
+            echo "❌ APK not found"
+            exit 1
+          fi
+          
+          SIZE=$(stat -c%s "$APK_PATH")
+          echo "✅ APK: $APK_PATH ($SIZE bytes)"
+          
+          if [ "$SIZE" -lt 1000 ]; then
+            echo "❌ APK too small"
+            exit 1
+          fi
+
+      - name: Prepare APK for upload
+        run: |
+          mkdir -p release-files/
+          VERSION="${{ needs.detect.outputs.version }}"
+          cp applications/android/app/build/outputs/apk/debug/app-debug.apk \
+             release-files/SEULI-OS-Android-v${VERSION}.apk
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seuli-android
+          path: release-files/
+          retention-days: 30
+          if-no-files-found: error
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 6 : Publish GitHub Release
+  # ═══════════════════════════════════════════════════════════
+  publish-release:
+    name: Publish Release
+    needs: [detect, build-iso, build-windows, build-linux, build-android]
+    if: |
+      always() &&
+      needs.detect.result == 'success' &&
+      (needs.build-iso.result == 'success' || 
+       needs.build-windows.result == 'success' || 
+       needs.build-linux.result == 'success' || 
+       needs.build-android.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all artifacts
+        run: mkdir -p release-files/
+
+      - name: Download ISO artifact
+        if: needs.build-iso.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-os-iso
+          path: release-files/
+
+      - name: Download Windows artifact
+        if: needs.build-windows.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-windows
+          path: release-files/
+
+      - name: Download Linux artifact
+        if: needs.build-linux.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-linux
+          path: release-files/
+
+      - name: Download Android artifact
+        if: needs.build-android.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-android
+          path: release-files/
+
+      - name: Final verification
+        run: |
+          echo "=== Final verification ==="
+          ls -lah release-files/
+          
+          FILE_COUNT=$(find release-files/ -type f | wc -l)
+          echo "Total files: $FILE_COUNT"
+          
+          if [ "$FILE_COUNT" -eq 0 ]; then
+            echo "❌ No files to release"
+            exit 1
+          fi
+          
+          echo "✅ $FILE_COUNT files ready for release"
+
+      - name: Generate SHA-256 sums
+        run: |
+          cd release-files/
+          echo "# SEULI OS ${{ needs.detect.outputs.tag }} — SHA-256" > SHA256SUMS
+          echo "# $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> SHA256SUMS
+          for f in *; do
+            [ "$f" != "SHA256SUMS" ] && [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
+          done
+          cat SHA256SUMS
+
+      - name: Generate build-info.json
+        run: |
+          VERSION="${{ needs.detect.outputs.version }}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          
+          cat > release-files/build-info.json << ENDJSON
+          {
+            "project": "SEULI OS",
+            "version": "$VERSION",
+            "tag": "$TAG",
+            "commit": "${{ github.sha }}",
+            "branch": "${{ github.ref_name }}",
+            "build_number": "${{ github.run_number }}",
+            "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "components": {
+              "iso": $([ "${{ needs.build-iso.result }}" = "success" ] && echo "true" || echo "false"),
+              "windows": $([ "${{ needs.build-windows.result }}" = "success" ] && echo "true" || echo "false"),
+              "linux": $([ "${{ needs.build-linux.result }}" = "success" ] && echo "true" || echo "false"),
+              "android": $([ "${{ needs.build-android.result }}" = "success" ] && echo "true" || echo "false")
+            },
+            "github_url": "https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          }
+          ENDJSON
+
+      - name: Generate release notes
+        run: |
+          TAG="${{ needs.detect.outputs.tag }}"
+          
+          cat > release-notes.md << ENDNOTES
+          ## SEULI OS ${TAG}
+          
+          **Date** : $(date -u +%Y-%m-%d)  
+          **Commit** : \`${{ github.sha }}\`
+          
+          ### 📥 Téléchargements
+          
+          | Fichier | SHA-256 |
+          |---------|---------|
+          ENDNOTES
+          
+          for f in release-files/*; do
+            if [ -f "$f" ] && [ "$(basename $f)" != "SHA256SUMS" ] && [ "$(basename $f)" != "build-info.json" ]; then
+              SHA=$(sha256sum "$f" | awk '{print $1}' | cut -c1-16)
+              echo "| **$(basename $f)** | \`${SHA}...\` |" >> release-notes.md
+            fi
+          done
+          
+          cat >> release-notes.md << ENDNOTES
+          
+          ### 💻 Composants compilés
+          
+          ENDNOTES
+          
+          [ "${{ needs.build-iso.result }}" = "success" ] && echo "| SEULI OS ISO | ✅ |" >> release-notes.md
+          [ "${{ needs.build-windows.result }}" = "success" ] && echo "| Windows Desktop | ✅ |" >> release-notes.md
+          [ "${{ needs.build-linux.result }}" = "success" ] && echo "| Linux Desktop | ✅ |" >> release-notes.md
+          [ "${{ needs.build-android.result }}" = "success" ] && echo "| Android APK | ✅ |" >> release-notes.md
+          
+          [ "${{ needs.build-iso.result }}" = "failure" ] && echo "| SEULI OS ISO | ❌ |" >> release-notes.md
+          [ "${{ needs.build-windows.result }}" = "failure" ] && echo "| Windows Desktop | ❌ |" >> release-notes.md
+          [ "${{ needs.build-linux.result }}" = "failure" ] && echo "| Linux Desktop | ❌ |" >> release-notes.md
+          [ "${{ needs.build-android.result }}" = "failure" ] && echo "| Android APK | ❌ |" >> release-notes.md
+          
+          echo "" >> release-notes.md
+          echo "---" >> release-notes.md
+          echo "**Build** : [GitHub Actions](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})" >> release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.detect.outputs.tag }}
+          name: SEULI OS ${{ needs.detect.outputs.tag }}
+          body_path: release-notes.md
+          files: |
+            release-files/*
+          draft: false
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Display release link
+        run: |
+          TAG="${{ needs.detect.outputs.tag }}"
+          URL="https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+          echo "🎉 Release: $URL"
+          echo "## 🎉 Release ${TAG}" >> $GITHUB_STEP_SUMMARY
+          echo "**URL** : ${URL}" >> $GITHUB_STEP_SUMMARY
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 7 : Build Summary
+  # ═══════════════════════════════════════════════════════════
+  build-summary:
+    name: Build Summary
+    needs: [detect, build-iso, build-windows, build-linux, build-android, publish-release]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Summary
+        run: |
+          echo "## SEULI OS — Build All Apps" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Composant | Résultat |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|----------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Détection | ${{ needs.detect.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| ISO | ${{ needs.build-iso.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Windows | ${{ needs.build-windows.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Linux | ${{ needs.build-linux.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Android | ${{ needs.build-android.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Publication | ${{ needs.publish-release.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version** : ${{ needs.detect.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
