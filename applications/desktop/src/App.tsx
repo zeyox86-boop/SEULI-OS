@@ -3,13 +3,14 @@ import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import Dashboard from "./pages/Dashboard";
 import Devices from "./pages/Devices";
+import Home3D from "./pages/Home3D";
 import JarvisAssistant from "./pages/JarvisAssistant";
-import Downloads from "./pages/Downloads";
-import VirtualMachines from "./pages/VirtualMachines";
+import Network from "./pages/Network";
 import Settings from "./pages/Settings";
-import About from "./pages/About";
+import Security from "./pages/Security";
+import "./App.css";
 
-type Page = "dashboard" | "devices" | "jarvis" | "downloads" | "vms" | "settings" | "about";
+type Page = "dashboard" | "devices" | "home3d" | "jarvis" | "network" | "settings" | "security";
 
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
@@ -21,21 +22,21 @@ function App() {
   const renderPage = () => {
     switch (currentPage) {
       case "dashboard":
-        return <Dashboard />;
+        return <Dashboard onNavigate={handleNavigate} />;
       case "devices":
         return <Devices />;
+      case "home3d":
+        return <Home3D />;
       case "jarvis":
         return <JarvisAssistant />;
-      case "downloads":
-        return <Downloads />;
-      case "vms":
-        return <VirtualMachines />;
+      case "network":
+        return <Network />;
       case "settings":
         return <Settings />;
-      case "about":
-        return <About />;
+      case "security":
+        return <Security />;
       default:
-        return <Dashboard />;
+        return <Dashboard onNavigate={handleNavigate} />;
     }
   };
 
@@ -43,7 +44,7 @@ function App() {
     <div className="app-container">
       <Sidebar currentPage={currentPage} onNavigate={handleNavigate} />
       <div className="main-content">
-        <Header title={currentPage} />
+        <Header />
         <div className="page-content">{renderPage()}</div>
       </div>
     </div>
