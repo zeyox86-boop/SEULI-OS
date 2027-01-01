@@ -30,14 +30,9 @@ jobs:
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
         run: |
-          make clean
-          make
-          echo ""
+          script -q -c "make clean && make" /tmp/make.log
           echo "=== Build directory contents ==="
           ls -lh build/
-          echo ""
-          echo "=== ELF file info ==="
-          readelf -h build/seuli-kernel.elf || echo "readelf failed"
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
@@ -50,15 +45,18 @@ jobs:
           fi
           echo ""
           echo "=== ELF header ==="
-          readelf -h build/seuli-kernel.elf || echo "readelf -h failed"
+          readelf -h build/seuli-kernel.elf
           echo ""
           echo "=== Program headers ==="
-          readelf -l build/seuli-kernel.elf || echo "readelf -l failed"
+          readelf -l build/seuli-kernel.elf
+          echo ""
+          echo "=== Section headers ==="
+          readelf -S build/seuli-kernel.elf | head -30
           echo ""
           echo "=== Running check_kernel.py ==="
-          python3 scripts/check_kernel.py build/seuli-kernel.elf
+          python3 -u scripts/check_kernel.py build/seuli-kernel.elf
           echo ""
-          echo "=== check_kernel.py completed ==="
+          echo "=== Exit code: $? ==="
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
