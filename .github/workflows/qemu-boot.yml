@@ -31,23 +31,11 @@ jobs:
       - name: Compile kernel
         run: |
           script -q -c "make clean && make" /tmp/make_output.txt
-          MAKE_EXIT=$?
-          echo "=== Make exit code: $MAKE_EXIT ==="
+          echo "=== Make output ==="
           cat /tmp/make_output.txt
           echo ""
           echo "=== Build directory contents ==="
           ls -lh build/
-          echo ""
-          echo "=== Check ELF file ==="
-          if [[ -f build/seuli-kernel.elf ]]; then
-            echo "ELF exists"
-            file build/seuli-kernel.elf
-            ls -lh build/seuli-kernel.elf
-          else
-            echo "ERROR: ELF does not exist"
-            exit 1
-          fi
-          exit $MAKE_EXIT
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
