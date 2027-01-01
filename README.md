@@ -67,6 +67,47 @@ qemu-system-x86_64 \
 # Voir docs/11-phase-1.md pour la procédure ISO
 ```
 
+## 🚀 Télécharger SEULI OS
+
+### Dernière version stable
+
+Pour obtenir la dernière version stable de SEULI OS :
+
+1. **Via les Releases GitHub** (recommandé) :
+   - Allez sur [Releases](https://github.com/zeyox86-boop/SEULI-OS/releases)
+   - Téléchargez la dernière version (ex: `SEULI-OS-v1.0.0-build-123.iso`)
+
+2. **Via le fichier LATEST-ISO.json** :
+   ```bash
+   curl -s https://raw.githubusercontent.com/zeyox86-boop/SEULI-OS/main/LATEST-ISO.json
+   ```
+   Ce fichier contient les informations sur la dernière ISO validée.
+
+### Builds de développement
+
+Pour tester les dernières modifications :
+
+1. Allez sur [Actions](https://github.com/zeyox86-boop/SEULI-OS/actions)
+2. Cliquez sur **"SEULI OS - Automatic ISO Build"**
+3. Sélectionnez la dernière exécution réussie
+4. Dans **"Artifacts"**, téléchargez l'ISO (ex: `SEULI-OS-609023d.iso`)
+
+### Utilisation de l'ISO
+
+```bash
+# Avec QEMU
+qemu-system-x86_64 -cdrom SEULI-OS-v1.0.0.iso -m 512M
+
+# Flasher sur USB (Linux)
+sudo dd if=SEULI-OS-v1.0.0.iso of=/dev/sdX bs=4M status=progress
+sync
+
+# Flasher sur USB (Windows/Mac)
+# Utilisez Rufus, Etcher, ou dd
+```
+
+📖 **Documentation complète** : [docs/AUTOMATIC_ISO_BUILD.md](docs/AUTOMATIC_ISO_BUILD.md)
+
 ## Architecture du noyau
 
 ```
