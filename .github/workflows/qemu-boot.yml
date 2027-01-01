@@ -30,12 +30,14 @@ jobs:
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
         run: |
-          script -q -c "make clean && make" /tmp/make_output.txt
-          echo "=== Make output ==="
-          cat /tmp/make_output.txt
+          make clean
+          make
           echo ""
           echo "=== Build directory contents ==="
           ls -lh build/
+          echo ""
+          echo "=== ELF file info ==="
+          readelf -h build/seuli-kernel.elf || echo "readelf failed"
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
