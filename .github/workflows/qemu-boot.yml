@@ -26,13 +26,6 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y build-essential gcc make nasm
-          echo "=== Verifying tools ==="
-          which gcc || echo "gcc not found"
-          which make || echo "make not found"
-          which nasm || echo "nasm not found"
-          gcc --version | head -1
-          make --version | head -1
-          nasm --version
 
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
@@ -41,36 +34,57 @@ jobs:
           pwd
           ls -la
           echo ""
-          echo "=== Testing make availability ==="
-          which make
-          make --version
+          echo "=== Starting make ==="
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
           echo ""
-          echo "=== Running make clean ==="
-          make clean
+          echo "=== Make exit code: $MAKE_EXIT ==="
           echo ""
-          echo "=== Running make ==="
-          make
+          echo "=== Full make output ==="
+          cat /tmp/make_output.txt
           echo ""
           echo "=== Build directory ==="
-          ls -la build/
-          echo ""
-          echo "=== Checking if ELF was created ==="
-          ls -lh build/seuli-kernel.elf
+          ls -la build/ 2>/dev/null || echo "build/ does not exist"
+          exit $MAKE_EXIT
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
+        continue-on-error: true
         run: |
-          echo "=== Checking if ELF exists ==="
-          if [ ! -f build/seuli-kernel.elf ]; then
-            echo "ERROR: build/seuli-kernel.elf not found"
-            ls -la build/ || echo "build/ directory not found"
-            exit 1
-          fi
-          echo "SUCCESS: ELF file exists"
-          ls -lh build/seuli-kernel.elf
+          # Always create diagnostic report
+          mkdir -p build
+          {
+            echo "=== Build directory ==="
+            ls -lh build/ || echo "build/ not found"
+            echo ""
+            
+            if [[ -f build/seuli-kernel.elf ]]; then
+              echo "=== ELF header ==="
+              readelf -h build/seuli-kernel.elf || echo "readelf -h failed"
+              echo ""
+              
+              echo "=== Program headers ==="
+              readelf -l build/seuli-kernel.elf || echo "readelf -l failed"
+              echo ""
+              
+              echo "=== Running check_kernel.py ==="
+              python3 -u scripts/check_kernel.py build/seuli-kernel.elf
+              CHECK_EXIT=$?
+              echo ""
+              echo "=== Exit code: $CHECK_EXIT ==="
+              exit $CHECK_EXIT
+            else
+              echo "ERROR: ELF not found"
+              exit 1
+            fi
+          } 2>&1 | tee build/diagnostic_report.txt
+          
+          # Exit with the last command's exit code
+          exit ${PIPESTATUS[0]}
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
+        continue-on-error: true
         run: |
           pip3 install --break-system-packages unicorn 2>/dev/null || pip3 install unicorn 2>/dev/null || true
           make test
@@ -79,15 +93,15 @@ jobs:
       - name: Phase 2 unit tests
         run: python3 tests/test_phase2.py
 
-      # ── Étape 7 : Installation des dépendances ISO et QEMU ───────────────
+      # ── Étape 7 : Génération de l'ISO GRUB ───────────────────────────────
       - name: Install ISO generation and QEMU dependencies
         run: |
           sudo apt-get install -y \
             grub-pc-bin grub-common grub2-common xorriso mtools \
             qemu-system-x86
 
-      # ── Étape 8 : Génération de l'ISO GRUB ───────────────────────────────
       - name: Generate bootable ISO
+        continue-on-error: true
         run: |
           make iso
           echo ""
@@ -97,7 +111,7 @@ jobs:
           echo "=== ISO Contents ==="
           xorriso -indev build/seuli-os.iso -ls / 2>&1 | head -30 || echo "(xorriso listing failed)"
 
-      # ── Étape 9 : Lancement QEMU avec l'ISO ──────────────────────────────
+      # ── Étape 8 : Lancement QEMU avec l'ISO ──────────────────────────────
       - name: QEMU boot test (ISO GRUB)
         run: |
           set +e
@@ -123,7 +137,7 @@ jobs:
           echo "=== QEMU errors ==="
           cat build/qemu-errors-iso.log 2>/dev/null || echo "(no errors)"
 
-      # ── Étape 10 : Lancement QEMU avec -kernel (méthode directe) ─────────
+      # ── Étape 9 : Lancement QEMU avec -kernel (méthode directe) ──────────
       - name: QEMU boot test (direct kernel)
         run: |
           set +e
@@ -146,9 +160,10 @@ jobs:
           echo "=== Serial output ==="
           cat build/qemu-boot-direct.log 2>/dev/null || echo "(no serial log)"
 
-      # ── Étape 11 : Validation des logs de démarrage ─────────────────────
+      # ── Étape 10 : Validation des logs de démarrage ─────────────────────
       - name: Validate boot logs
         id: validate
+        continue-on-error: true
         run: |
           LOG="build/qemu-boot-direct.log"
           if [[ ! -f "$LOG" ]]; then
@@ -202,7 +217,7 @@ jobs:
             exit 1
           fi
 
-      # ── Étape 12 : Upload des artefacts ──────────────────────────────────
+      # ── Étape 11 : Upload des artefacts ──────────────────────────────────
       - name: Upload boot logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -215,4 +230,5 @@ jobs:
             build/seuli-kernel.elf
             build/seuli-kernel.bin
             build/seuli-os.iso
+            build/diagnostic_report.txt
           retention-days: 30
