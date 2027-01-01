@@ -43,20 +43,26 @@ jobs:
             echo "ERROR: ELF not found"
             exit 1
           fi
-          echo ""
-          echo "=== ELF header ==="
-          readelf -h build/seuli-kernel.elf
-          echo ""
-          echo "=== Program headers ==="
-          readelf -l build/seuli-kernel.elf
-          echo ""
-          echo "=== Section headers ==="
-          readelf -S build/seuli-kernel.elf | head -30
-          echo ""
-          echo "=== Running check_kernel.py ==="
-          python3 -u scripts/check_kernel.py build/seuli-kernel.elf
-          echo ""
-          echo "=== Exit code: $? ==="
+          
+          # Create diagnostic report
+          {
+            echo "=== ELF header ==="
+            readelf -h build/seuli-kernel.elf
+            echo ""
+            echo "=== Program headers ==="
+            readelf -l build/seuli-kernel.elf
+            echo ""
+            echo "=== Section headers ==="
+            readelf -S build/seuli-kernel.elf
+            echo ""
+            echo "=== Running check_kernel.py ==="
+            python3 -u scripts/check_kernel.py build/seuli-kernel.elf
+            echo ""
+            echo "=== Exit code: $? ==="
+          } | tee build/diagnostic_report.txt
+          
+          # Exit with check_kernel.py exit code
+          exit ${PIPESTATUS[1]}
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
@@ -190,4 +196,5 @@ jobs:
             build/seuli-kernel.elf
             build/seuli-kernel.bin
             build/seuli-os.iso
+            build/diagnostic_report.txt
           retention-days: 30
