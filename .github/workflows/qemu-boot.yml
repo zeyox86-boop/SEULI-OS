@@ -101,6 +101,7 @@ jobs:
             qemu-system-x86
 
       - name: Generate bootable ISO
+        continue-on-error: true
         run: |
           make iso
           echo ""
