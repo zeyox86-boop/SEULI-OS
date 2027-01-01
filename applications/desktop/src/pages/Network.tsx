@@ -1,18 +1,8 @@
 import React from "react";
 import NetworkScannerComponent from "../components/NetworkScanner";
-import { DiscoveredDevice } from "../../../../jarvis/network/src/index";
 import "./Network.css";
 
 const Network: React.FC = () => {
-  const handleDiscovered = (device: DiscoveredDevice) => {
-    console.log("Discovered:", device);
-  };
-
-  const handleAdd = (device: DiscoveredDevice) => {
-    console.log("Add:", device);
-    alert(`Appareil ${device.hostname || device.ip} ajouté`);
-  };
-
   return (
     <div className="network-page">
       <div className="page-header">
@@ -39,15 +29,12 @@ const Network: React.FC = () => {
           <div className="info-icon">⚡</div>
           <div className="info-content">
             <h4>Méthodes</h4>
-            <p>WebRTC, mDNS, SSDP</p>
+            <p>ARP, Ping, mDNS, SSDP</p>
           </div>
         </div>
       </div>
 
-      <NetworkScannerComponent
-        onDeviceDiscovered={handleDiscovered}
-        onAddDevice={handleAdd}
-      />
+      <NetworkScannerComponent />
     </div>
   );
 };

@@ -3,8 +3,6 @@ import { useJarvis } from '../hooks/useJarvis';
 import DeviceCard from '../components/DeviceCard';
 import NetworkScannerComponent from '../components/NetworkScanner';
 import { Device } from '@jarvis-core/types';
-import { DiscoveredDevice } from '../../../../jarvis/network/src/index';
-import { DeviceIdentifier } from '../../../../jarvis/network/src/device-identification';
 import './Devices.css';
 
 const Devices: React.FC = () => {
@@ -26,48 +24,6 @@ const Devices: React.FC = () => {
       restart: true,
     },
   });
-
-  const handleDiscoveredDevice = (device: DiscoveredDevice) => {
-    console.log('Discovered device:', device);
-  };
-
-  const handleAddDiscoveredDevice = (device: DiscoveredDevice) => {
-    const identification = DeviceIdentifier.identify(device);
-    
-    const newJarvisDevice: Device = {
-      id: `device-${device.ip}-${Date.now()}`,
-      name: device.hostname || device.ip,
-      manufacturer: identification.manufacturer || 'Inconnu',
-      model: 'Détecté sur le réseau',
-      category: identification.deviceType.includes('console') ? 'console' as any :
-                identification.deviceType.includes('computer') ? 'computer' as any :
-                identification.deviceType === 'television' ? 'television' as any :
-                'appliance' as any,
-      status: 'off',
-      connection: 'local_network',
-      capabilities: {
-        status: true,
-        wake: false,
-        shutdown: false,
-        restart: false,
-      },
-      authorized: false,
-      lastSeen: new Date().toISOString(),
-      metadata: {
-        ip: device.ip,
-        mac: device.mac,
-        discoveryMethod: device.discoveryMethod,
-        confidence: device.confidence,
-      },
-    };
-
-    const success = addDevice(newJarvisDevice);
-    if (success) {
-      alert(`✅ ${device.hostname || device.ip} ajouté au catalogue JARVIS`);
-    } else {
-      alert('❌ Erreur lors de l\'ajout de l\'appareil');
-    }
-  };
 
   const filteredDevices = devices.filter(device => {
     const matchesFilter = filter === 'all' || device.status === filter || device.category === filter;
@@ -139,10 +95,7 @@ const Devices: React.FC = () => {
       </div>
 
       {/* Scanner Réseau */}
-      <NetworkScannerComponent 
-        onDeviceDiscovered={handleDiscoveredDevice}
-        onAddDevice={handleAddDiscoveredDevice}
-      />
+      <NetworkScannerComponent />
 
       {showAddForm && (
         <div className="add-device-form card">
