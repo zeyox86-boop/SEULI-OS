@@ -37,44 +37,25 @@ jobs:
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
         run: |
-          mkdir -p build/logs
           echo "=== Environment ==="
           pwd
           ls -la
           echo ""
-          echo "=== Attempting make ==="
-          make clean > build/logs/make-clean.log 2>&1 || echo "make clean failed"
+          echo "=== Testing make availability ==="
+          which make
+          make --version
+          echo ""
+          echo "=== Running make clean ==="
+          make clean
           echo ""
           echo "=== Running make ==="
-          make > build/logs/make.log 2>&1
-          MAKE_EXIT=$?
-          echo "Make exit code: $MAKE_EXIT"
+          make
           echo ""
           echo "=== Build directory ==="
-          ls -la build/ 2>/dev/null || echo "build/ does not exist"
-          echo ""
-          if [ $MAKE_EXIT -ne 0 ]; then
-            echo "ERROR: make failed"
-            echo "=== Last 50 lines of make.log ==="
-            tail -50 build/logs/make.log
-            exit 1
-          fi
+          ls -la build/
           echo ""
           echo "=== Checking if ELF was created ==="
-          if [ ! -f build/seuli-kernel.elf ]; then
-            echo "ERROR: build/seuli-kernel.elf was not created"
-            exit 1
-          fi
-          echo "SUCCESS: ELF file exists"
           ls -lh build/seuli-kernel.elf
-
-      - name: Upload compilation logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: compilation-logs
-          path: build/logs/
-          retention-days: 7
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
