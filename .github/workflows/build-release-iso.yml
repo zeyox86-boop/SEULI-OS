@@ -1,64 +1,44 @@
 # SEULI OS — Génération automatique d'images ISO
 # Ce workflow compile SEULI OS et génère une image ISO bootable à chaque push.
-# L'ISO est disponible comme artefact GitHub et peut être téléchargée.
 
 name: SEULI OS - Automatic ISO Build
 
 on:
-  # Déclenchement automatique sur les pushes
   push:
     branches:
       - main
       - 'arena/de0601fd-seuli-os'
     tags:
-      - 'v*'  # Déclenche aussi sur les tags de version (v1.0.0, v1.1.0, etc.)
-  
-  # Déclenchement manuel depuis l'interface GitHub
+      - 'v*'
   workflow_dispatch:
-    inputs:
-      create_release:
-        description: 'Créer une GitHub Release (uniquement pour les tags)'
-        required: false
-        default: 'false'
-        type: boolean
 
-# Permissions minimales nécessaires
 permissions:
-  contents: write  # Nécessaire pour créer des releases
+  contents: write
 
-# Évite les exécutions concurrentes qui pourraient écraser les artefacts
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   BUILD_DIR: build
-  ISO_NAME: SEULI-OS
 
 jobs:
-  # ═══════════════════════════════════════════════════════════════════════════
-  # JOB 1: Build and Test
-  # ═══════════════════════════════════════════════════════════════════════════
   build:
     name: Build and Test SEULI OS
     runs-on: ubuntu-latest
     timeout-minutes: 15
     
     outputs:
-      iso_name: ${{ steps.version.outputs.iso_name }}
-      version: ${{ steps.version.outputs.version }}
-      build_number: ${{ github.run_number }}
       commit_sha: ${{ github.sha }}
+      short_sha: ${{ steps.version.outputs.short_sha }}
+      version: ${{ steps.version.outputs.version }}
       qemu_test_result: ${{ steps.qemu_test.outputs.result }}
+      iso_sha256: ${{ steps.checksum.outputs.sha256 }}
     
     steps:
-      # ── Checkout du code ────────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # Récupère tout l'historique pour les tags
 
-      # ── Installation des dépendances de compilation ─────────────────────
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
@@ -70,86 +50,54 @@ jobs:
             python3 \
             python3-pip
 
-      # ── Vérification des versions ───────────────────────────────────────
-      - name: Verify tool versions
-        run: |
-          echo "=== Build Tools ==="
-          gcc --version | head -1
-          make --version | head -1
-          nasm --version
-          python3 --version
-          echo ""
-          echo "=== GitHub Context ==="
-          echo "Branch: ${{ github.ref_name }}"
-          echo "Commit: ${{ github.sha }}"
-          echo "Run number: ${{ github.run_number }}"
-
-      # ── Génération du numéro de version ─────────────────────────────────
       - name: Generate version information
         id: version
         run: |
-          # Détermine la version à partir du tag ou du hash du commit
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            # Tag de version (ex: v1.0.0)
-            VERSION="${{ github.ref_name }}"
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "iso_name=${{ env.ISO_NAME }}-${VERSION}-build-${{ github.run_number }}" >> $GITHUB_OUTPUT
-          else
-            # Build de développement
-            SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-            VERSION="dev-${SHORT_SHA}"
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "iso_name=${{ env.ISO_NAME }}-${SHORT_SHA}" >> $GITHUB_OUTPUT
-          fi
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
           
-          echo "=== Version Information ==="
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION="${{ github.ref_name }}"
+          else
+            VERSION="dev-${SHORT_SHA}"
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          
           echo "Version: $VERSION"
-          echo "ISO name: ${{ env.ISO_NAME }}-${VERSION}"
+          echo "Short SHA: $SHORT_SHA"
 
-      # ── Compilation du noyau ────────────────────────────────────────────
       - name: Compile kernel
         run: |
           echo "=== Environment ==="
           pwd
           ls -la
           echo ""
-          echo "=== Starting make ==="
-          script -q -c "make clean && make" /tmp/make_output.txt
-          MAKE_EXIT=$?
-          echo ""
-          echo "=== Make exit code: $MAKE_EXIT ==="
-          echo ""
-          echo "=== Full make output ==="
-          cat /tmp/make_output.txt
+          echo "=== Compiling kernel ==="
+          make clean
+          make
           echo ""
           echo "=== Build directory ==="
-          ls -la build/ 2>/dev/null || echo "build/ does not exist"
-          exit $MAKE_EXIT
+          ls -la build/
+          echo ""
+          echo "=== Verifying kernel ==="
+          file build/seuli-kernel.elf
 
-      # ── Vérifications statiques du noyau ────────────────────────────────
       - name: Static kernel checks
-        continue-on-error: true
         run: |
           echo "=== Running kernel validation ==="
-          python3 scripts/check_kernel.py ${{ env.BUILD_DIR }}/seuli-kernel.elf
-          
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
           echo ""
           echo "=== ELF verification ==="
-          readelf -h ${{ env.BUILD_DIR }}/seuli-kernel.elf | grep -E "Class|Machine|Entry|Type"
-          
-          echo ""
-          echo "=== Program headers ==="
-          readelf -l ${{ env.BUILD_DIR }}/seuli-kernel.elf | grep -E "LOAD|Type"
+          readelf -h build/seuli-kernel.elf | grep -E "Class|Machine|Entry|Type"
 
-      # ── Tests unitaires ─────────────────────────────────────────────────
       - name: Run unit tests
-        continue-on-error: true
         run: |
-          echo "=== Running Unicorn boot tests ==="
+          echo "=== Installing Unicorn ==="
           pip3 install --break-system-packages unicorn 2>/dev/null || true
+          echo ""
+          echo "=== Running tests ==="
           make test
 
-      # ── Installation des dépendances ISO ────────────────────────────────
       - name: Install ISO generation dependencies
         run: |
           sudo apt-get install -y \
@@ -160,27 +108,22 @@ jobs:
             mtools \
             qemu-system-x86
 
-      # ── Génération de l'ISO ─────────────────────────────────────────────
       - name: Generate bootable ISO
-        continue-on-error: true
         run: |
           echo "=== Generating ISO image ==="
           make iso
-          
           echo ""
-          echo "=== Verifying ISO ==="
-          if [ ! -f "${{ env.BUILD_DIR }}/seuli-os.iso" ]; then
-            echo "ERROR: seuli-os.iso not found!"
+          echo "=== Verifying ISO exists ==="
+          if [ ! -f "build/seuli-os.iso" ]; then
+            echo "ERROR: build/seuli-os.iso not found!"
+            ls -la build/
             exit 1
           fi
-          
-          ls -lh ${{ env.BUILD_DIR }}/seuli-os.iso
-          
+          ls -lh build/seuli-os.iso
           echo ""
           echo "=== ISO contents ==="
-          xorriso -indev ${{ env.BUILD_DIR }}/seuli-os.iso -ls / 2>&1 | head -30 || true
+          xorriso -indev build/seuli-os.iso -ls / 2>&1 | head -30 || true
 
-      # ── Test de boot QEMU ───────────────────────────────────────────────
       - name: QEMU boot test
         id: qemu_test
         run: |
@@ -188,9 +131,9 @@ jobs:
           set +e
           
           timeout 30 qemu-system-x86_64 \
-            -cdrom ${{ env.BUILD_DIR }}/seuli-os.iso \
+            -cdrom build/seuli-os.iso \
             -m 512M \
-            -serial file:${{ env.BUILD_DIR }}/qemu-boot.log \
+            -serial file:build/qemu-boot.log \
             -display none \
             -no-reboot \
             -no-shutdown \
@@ -201,19 +144,16 @@ jobs:
           
           echo ""
           echo "QEMU exit code: $QEMU_EXIT (124=timeout, 0=success)"
-          
           echo ""
           echo "=== Boot log ==="
-          cat ${{ env.BUILD_DIR }}/qemu-boot.log 2>/dev/null || echo "(no log)"
-          
-          # Validation des marqueurs de boot
+          cat build/qemu-boot.log 2>/dev/null || echo "(no log)"
           echo ""
           echo "=== Validating boot markers ==="
           MARKERS=("SEULI KERNEL" "Multiboot2" "PMM" "VMM" "HEAP" "IRQ" "SYSCALL" "SCHED")
           FOUND=0
           
           for marker in "${MARKERS[@]}"; do
-            if grep -q "$marker" ${{ env.BUILD_DIR }}/qemu-boot.log 2>/dev/null; then
+            if grep -q "$marker" build/qemu-boot.log 2>/dev/null; then
               echo "  [OK] $marker"
               FOUND=$((FOUND + 1))
             else
@@ -232,10 +172,18 @@ jobs:
             echo "⚠️  QEMU boot test incomplete ($FOUND/${#MARKERS[@]} markers)"
           fi
 
-      # ── Génération du fichier build-info.json ───────────────────────────
+      - name: Calculate ISO checksum
+        id: checksum
+        run: |
+          echo "=== Calculating SHA256 checksum ==="
+          sha256sum build/seuli-os.iso
+          SHA256=$(sha256sum build/seuli-os.iso | awk '{print $1}')
+          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
+          echo "SHA256: $SHA256"
+
       - name: Generate build metadata
         run: |
-          cat > ${{ env.BUILD_DIR }}/build-info.json << EOF
+          cat > build/build-info.json << EOF
           {
             "project": "SEULI OS",
             "commit": "${{ github.sha }}",
@@ -243,7 +191,8 @@ jobs:
             "version": "${{ steps.version.outputs.version }}",
             "build_number": "${{ github.run_number }}",
             "workflow_run": "${{ github.run_id }}",
-            "iso": "${{ steps.version.outputs.iso_name }}.iso",
+            "iso": "seuli-os.iso",
+            "iso_sha256": "${{ steps.checksum.outputs.sha256 }}",
             "qemu_boot_test": "${{ steps.qemu_test.outputs.result }}",
             "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "github_url": "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
@@ -251,62 +200,20 @@ jobs:
           EOF
           
           echo "=== Build metadata ==="
-          cat ${{ env.BUILD_DIR }}/build-info.json
+          cat build/build-info.json
 
-      # ── Renommage de l'ISO avec le nom de version ───────────────────────
-      - name: Rename ISO with version
-        run: |
-          echo "=== Current directory ==="
-          pwd
-          echo ""
-          echo "=== Searching for ISO files ==="
-          find . -name "*.iso" -type f 2>/dev/null || echo "No ISO files found"
-          echo ""
-          echo "=== Build directory contents ==="
-          ls -lh ${{ env.BUILD_DIR }}/ || echo "Build directory not found"
-          echo ""
-          
-          # Find the ISO file
-          ISO_FILE=$(find . -name "seuli-os.iso" -type f 2>/dev/null | head -1)
-          
-          if [ -z "$ISO_FILE" ]; then
-            echo "ERROR: seuli-os.iso not found anywhere"
-            exit 1
-          fi
-          
-          echo "=== Found ISO at: $ISO_FILE ==="
-          echo ""
-          echo "=== Renaming ISO ==="
-          mv "$ISO_FILE" "${{ env.BUILD_DIR }}/${{ steps.version.outputs.iso_name }}.iso"
-          ls -lh ${{ env.BUILD_DIR }}/*.iso
-
-      # ── Upload des artefacts ────────────────────────────────────────────
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.version.outputs.iso_name }}
+          name: seuli-os-ISO-${{ steps.version.outputs.short_sha }}
           path: |
-            ${{ env.BUILD_DIR }}/${{ steps.version.outputs.iso_name }}.iso
-            ${{ env.BUILD_DIR }}/build-info.json
-            ${{ env.BUILD_DIR }}/qemu-boot.log
-            ${{ env.BUILD_DIR }}/seuli-kernel.elf
+            build/seuli-os.iso
+            build/build-info.json
+            build/qemu-boot.log
+            build/seuli-kernel.elf
           retention-days: 30
           if-no-files-found: error
 
-      # ── Upload des logs complets ────────────────────────────────────────
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs-${{ github.run_number }}
-          path: |
-            build.log
-            ${{ env.BUILD_DIR }}/*.log
-          retention-days: 7
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # JOB 2: Create GitHub Release (uniquement pour les tags)
-  # ═══════════════════════════════════════════════════════════════════════════
   release:
     name: Create GitHub Release
     needs: build
@@ -315,18 +222,15 @@ jobs:
     timeout-minutes: 5
     
     steps:
-      # ── Checkout du code ────────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ── Téléchargement de l'ISO ─────────────────────────────────────────
       - name: Download ISO artifact
         uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build.outputs.iso_name }}
+          name: seuli-os-ISO-${{ needs.build.outputs.short_sha }}
           path: release-files/
 
-      # ── Création de la release ──────────────────────────────────────────
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -336,12 +240,13 @@ jobs:
             ## SEULI OS ${{ github.ref_name }}
             
             ### 📥 Téléchargement
-            - **ISO bootable**: `${{ needs.build.outputs.iso_name }}.iso`
+            - **ISO bootable**: `seuli-os.iso`
+            - **SHA256**: `${{ needs.build.outputs.iso_sha256 }}`
             - **Métadonnées**: `build-info.json`
             
             ### 🔧 Informations de build
             - **Commit**: `${{ needs.build.outputs.commit_sha }}`
-            - **Build number**: #${{ needs.build.outputs.build_number }}
+            - **Version**: ${{ needs.build.outputs.version }}
             - **Test QEMU**: ${{ needs.build.outputs.qemu_test_result }}
             - **Date**: $(date -u +%Y-%m-%d)
             
@@ -358,61 +263,10 @@ jobs:
             
             ---
             **Build automatique** via GitHub Actions
-            [Voir le workflow](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: |
-            release-files/${{ needs.build.outputs.iso_name }}.iso
+            release-files/seuli-os.iso
             release-files/build-info.json
           draft: false
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # JOB 3: Update latest ISO reference (uniquement pour les builds réussis)
-  # ═══════════════════════════════════════════════════════════════════════════
-  update-latest:
-    name: Update Latest ISO Reference
-    needs: build
-    if: github.ref == 'refs/heads/main' && needs.build.outputs.qemu_test_result == 'SUCCESS'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    
-    steps:
-      # ── Checkout du code ────────────────────────────────────────────────
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      # ── Téléchargement de l'ISO ─────────────────────────────────────────
-      - name: Download ISO artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build.outputs.iso_name }}
-          path: latest/
-
-      # ── Mise à jour du fichier LATEST-ISO ───────────────────────────────
-      - name: Update LATEST-ISO reference
-        run: |
-          cat > LATEST-ISO.json << EOF
-          {
-            "latest_iso": "${{ needs.build.outputs.iso_name }}.iso",
-            "version": "${{ needs.build.outputs.version }}",
-            "commit": "${{ needs.build.outputs.commit_sha }}",
-            "build_number": ${{ needs.build.outputs.build_number }},
-            "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "download_url": "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}",
-            "qemu_test": "${{ needs.build.outputs.qemu_test_result }}"
-          }
-          EOF
-          
-          cat LATEST-ISO.json
-
-      # ── Commit du fichier LATEST-ISO ────────────────────────────────────
-      - name: Commit LATEST-ISO reference
-        run: |
-          git config user.name "GitHub Actions Bot"
-          git config user.email "actions@github.com"
-          git add LATEST-ISO.json
-          git diff --staged --quiet || git commit -m "chore: update latest ISO reference to ${{ needs.build.outputs.iso_name }}"
-          git push
