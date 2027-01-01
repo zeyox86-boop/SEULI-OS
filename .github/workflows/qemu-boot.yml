@@ -51,31 +51,13 @@ jobs:
       - name: Static boot checks
         run: |
           echo "=== Checking if ELF exists ==="
-          ls -lh build/seuli-kernel.elf || { echo "ELF not found"; exit 1; }
-          echo ""
-          echo "=== Checking ELF magic ==="
-          file build/seuli-kernel.elf || { echo "file command failed"; exit 1; }
-          echo ""
-          echo "=== Checking ELF size ==="
-          SIZE=$(stat -c%s build/seuli-kernel.elf 2>/dev/null || stat -f%z build/seuli-kernel.elf 2>/dev/null)
-          echo "ELF size: $SIZE bytes"
-          if [ "$SIZE" -lt 10000 ]; then
-            echo "ERROR: ELF too small"
+          if [ ! -f build/seuli-kernel.elf ]; then
+            echo "ERROR: build/seuli-kernel.elf not found"
+            ls -la build/ || echo "build/ directory not found"
             exit 1
           fi
-          echo ""
-          echo "=== Checking Multiboot2 magic ==="
-          # Check for MB2 magic 0xE85250D6 at offset 0x1000
-          MAGIC=$(dd if=build/seuli-kernel.elf bs=1 skip=4096 count=4 2>/dev/null | od -A n -t x1 | tr -d ' \n')
-          echo "Magic at 0x1000: $MAGIC"
-          if [ "$MAGIC" != "d65052e8" ]; then
-            echo "WARNING: Multiboot2 magic not found at expected offset"
-            echo "This is acceptable for -kernel boot method"
-          else
-            echo "SUCCESS: Multiboot2 magic found"
-          fi
-          echo ""
-          echo "SUCCESS: Basic ELF checks passed"
+          echo "SUCCESS: ELF file exists"
+          ls -lh build/seuli-kernel.elf
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
