@@ -322,38 +322,52 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: seuli-desktop-frontend
-          path: applications/desktop/dist
+          path: release-files/
+
+      - name: Extract frontend build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "applications/desktop/dist" | Out-Null
+          $archive = Get-ChildItem release-files/*.tar.gz | Select-Object -First 1
+          Write-Host "Extracting: $($archive.FullName)"
+          tar -xzf $archive.FullName -C applications/desktop/dist
+          Write-Host "Frontend extracted:"
+          Get-ChildItem applications/desktop/dist
 
       - name: Build Tauri application
         working-directory: applications/desktop
         run: npx tauri build --verbose
 
       - name: Verify build outputs
+        shell: pwsh
         run: |
           $BUNDLE_DIR = "applications/desktop/src-tauri/target/release/bundle"
+          Write-Host "Checking bundle directory..."
+          if (Test-Path $BUNDLE_DIR) {
+            Get-ChildItem $BUNDLE_DIR -Recurse | Select-Object FullName, Length | Format-Table
+          } else {
+            Write-Host "Bundle directory not found!"
+          }
           
           if (Test-Path "$BUNDLE_DIR\nsis\*.exe") {
             $EXE = Get-ChildItem "$BUNDLE_DIR\nsis\*.exe" | Select-Object -First 1
             Write-Host "✅ EXE found: $($EXE.Name) ($($EXE.Length) bytes)"
           } else {
-            Write-Host "❌ No EXE found in $BUNDLE_DIR\nsis\"
-            Get-ChildItem $BUNDLE_DIR -Recurse | Select-Object FullName
+            Write-Host "❌ No EXE found"
             exit 1
           }
 
       - name: Prepare files for upload
+        shell: pwsh
         run: |
-          mkdir -p release-files/
-          VERSION="${{ needs.detect.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "release-files" | Out-Null
+          $VERSION = "${{ needs.detect.outputs.version }}"
           $BUNDLE_DIR = "applications/desktop/src-tauri/target/release/bundle"
           
-          Copy-Item "$BUNDLE_DIR\nsis\*.exe" "release-files/SEULI-OS-Windows-v${VERSION}.exe"
+          $exe = Get-ChildItem "$BUNDLE_DIR\nsis\*.exe" | Select-Object -First 1
+          Copy-Item $exe.FullName "release-files/SEULI-OS-Windows-v${VERSION}.exe"
           
-          if (Test-Path "$BUNDLE_DIR\msi\*.msi") {
-            Copy-Item "$BUNDLE_DIR\msi\*.msi" "release-files/SEULI-OS-Windows-v${VERSION}.msi"
-          }
-          
-          Write-Host "✅ Windows files prepared"
+          Write-Host "Windows files prepared:"
           Get-ChildItem release-files/
 
       - name: Upload Windows artifacts
@@ -407,19 +421,28 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: seuli-desktop-frontend
-          path: applications/desktop/dist
+          path: release-files/
+
+      - name: Extract frontend build
+        working-directory: applications/desktop
+        run: |
+          mkdir -p dist
+          tar -xzf "../release-files/$(ls ../release-files/ | head -1)" -C dist
+          echo "✅ Frontend extracted"
+          ls dist/
 
       - name: Build Tauri application
         working-directory: applications/desktop
         run: |
           set +e
-          npx tauri build --verbose 2>&1 | tee tauri-build.log
+          npx tauri build --bundles appimage,deb --verbose 2>&1 | tee tauri-build.log
           BUILD_EXIT=${PIPESTATUS[0]}
           set -e
           
           if [ $BUILD_EXIT -ne 0 ]; then
             echo "❌ Tauri build failed"
-            cat tauri-build.log
+            echo "=== Last 100 lines of build log ==="
+            tail -100 tauri-build.log
             exit $BUILD_EXIT
           fi
           echo "✅ Linux build completed"
