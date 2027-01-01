@@ -42,6 +42,28 @@ const About: React.FC = () => {
       </div>
 
       <div className="card">
+        <h3>Télécharger les dernières versions</h3>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
+          <div className="card" style={{ background: "var(--bg-secondary)", padding: 16 }}>
+            <p style={{ fontWeight: 600 }}>🤖 Android</p>
+            <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>APK • Min SDK 26</p>
+          </div>
+          <div className="card" style={{ background: "var(--bg-secondary)", padding: 16 }}>
+            <p style={{ fontWeight: 600 }}>🐧 Linux</p>
+            <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>AppImage / DEB</p>
+          </div>
+          <div className="card" style={{ background: "var(--bg-secondary)", padding: 16 }}>
+            <p style={{ fontWeight: 600 }}>🪟 Windows</p>
+            <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>EXE / MSI</p>
+          </div>
+          <div className="card" style={{ background: "var(--bg-secondary)", padding: 16 }}>
+            <p style={{ fontWeight: 600 }}>💿 ISO Bootable</p>
+            <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>x86-64 GRUB</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
         <h3>Liens</h3>
         <p>
           <strong>GitHub :</strong>{" "}
@@ -51,6 +73,16 @@ const About: React.FC = () => {
             rel="noreferrer"
           >
             github.com/zeyox86-boop/SEULI-OS
+          </a>
+        </p>
+        <p>
+          <strong>Releases :</strong>{" "}
+          <a
+            href="https://github.com/zeyox86-boop/SEULI-OS/releases"
+            target="_blank"
+            rel="noreferrer"
+          >
+            github.com/zeyox86-boop/SEULI-OS/releases
           </a>
         </p>
         <p>
