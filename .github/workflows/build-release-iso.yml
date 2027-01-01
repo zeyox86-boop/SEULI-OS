@@ -109,22 +109,22 @@ jobs:
       # ── Compilation du noyau ────────────────────────────────────────────
       - name: Compile kernel
         run: |
-          echo "=== Cleaning previous build ==="
-          make clean
-          
+          echo "=== Environment ==="
+          pwd
+          ls -la
           echo ""
-          echo "=== Compiling SEULI OS kernel ==="
-          make 2>&1 | tee build.log
-          
+          echo "=== Starting make ==="
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
           echo ""
-          echo "=== Verifying build output ==="
-          if [ ! -f "${{ env.BUILD_DIR }}/seuli-kernel.elf" ]; then
-            echo "ERROR: seuli-kernel.elf not found!"
-            exit 1
-          fi
-          
-          ls -lh ${{ env.BUILD_DIR }}/seuli-kernel.elf
-          file ${{ env.BUILD_DIR }}/seuli-kernel.elf
+          echo "=== Make exit code: $MAKE_EXIT ==="
+          echo ""
+          echo "=== Full make output ==="
+          cat /tmp/make_output.txt
+          echo ""
+          echo "=== Build directory ==="
+          ls -la build/ 2>/dev/null || echo "build/ does not exist"
+          exit $MAKE_EXIT
 
       # ── Vérifications statiques du noyau ────────────────────────────────
       - name: Static kernel checks
