@@ -1,6 +1,8 @@
 <div align="center">
-
-<img src="assets/seuli-logo.webp" alt="Logo SEULI OS" width="220">
+  <img src="assets/seuli-logo.webp"
+       alt="Logo SEULI OS"
+       width="220">
+</div>
 
 # SEULI OS
 
