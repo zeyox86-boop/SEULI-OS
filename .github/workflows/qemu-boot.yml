@@ -41,15 +41,22 @@ jobs:
       - name: Static boot checks
         run: |
           echo "=== Checking if ELF exists ==="
-          ls -lh build/ || echo "build/ does not exist"
+          ls -lh build/
           if [[ ! -f build/seuli-kernel.elf ]]; then
             echo "ERROR: ELF not found"
             exit 1
           fi
-          echo "ELF exists"
+          echo ""
+          echo "=== ELF header ==="
+          readelf -h build/seuli-kernel.elf || echo "readelf -h failed"
+          echo ""
+          echo "=== Program headers ==="
+          readelf -l build/seuli-kernel.elf || echo "readelf -l failed"
           echo ""
           echo "=== Running check_kernel.py ==="
           python3 scripts/check_kernel.py build/seuli-kernel.elf
+          echo ""
+          echo "=== check_kernel.py completed ==="
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
