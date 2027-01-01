@@ -281,10 +281,9 @@ jobs:
         run: |
           mkdir -p release-files/
           VERSION="${{ needs.detect.outputs.version }}"
-          cd applications/desktop/dist
-          tar -czf "../../release-files/seuli-desktop-frontend-v${VERSION}.tar.gz" .
-          cd ../..
+          tar -czf "release-files/seuli-desktop-frontend-v${VERSION}.tar.gz" -C applications/desktop/dist .
           echo "✅ Frontend archive created"
+          ls -lh release-files/
 
       - name: Upload Desktop Frontend artifact
         uses: actions/upload-artifact@v4
