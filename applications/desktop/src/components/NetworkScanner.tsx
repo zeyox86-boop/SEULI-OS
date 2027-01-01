@@ -1,293 +1,312 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { NetworkScanner, NetworkPermissions, DiscoveredDevice, ScanResult } from '../../../../jarvis/network/src/index';
-import './NetworkScanner.css';
+import React, { useState, useCallback } from "react";
+import { useTauriNetwork, TauriDiscoveredDevice, TauriScanResult } from "../hooks/useTauriNetwork";
+import { DiscoveredDevice } from "../../../../jarvis/network/src/index";
+import "./NetworkScanner.css";
 
 interface NetworkScannerProps {
   onDeviceDiscovered?: (device: DiscoveredDevice) => void;
   onAddDevice?: (device: DiscoveredDevice) => void;
 }
 
-const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({ 
+const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
   onDeviceDiscovered,
-  onAddDevice 
+  onAddDevice,
 }) => {
-  const [isScanning, setIsScanning] = useState(false);
-  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
-  const [progress, setProgress] = useState(0);
-  const [lastScanTime, setLastScanTime] = useState<string | null>(null);
-  const [filter, setFilter] = useState<string>('all');
-  const [permissions] = useState(new NetworkPermissions());
-  const scanner = useState(new NetworkScanner())[0];
+  const {
+    isNative,
+    isScanning,
+    lastResult,
+    error,
+    setError,
+    fullScan,
+    getInterfaces,
+  } = useTauriNetwork();
+
+  const [scanHistory, setScanHistory] = useState<Array<{ time: string; count: number }>>([]);
 
   const handleScan = useCallback(async () => {
-    if (!permissions.isScanAllowed()) {
-      alert('Le scan réseau est désactivé');
-      return;
-    }
-
-    setIsScanning(true);
-    setProgress(0);
-
     try {
-      const result = await scanner.scan();
-      setScanResult(result);
-      setLastScanTime(result.timestamp);
-      setProgress(100);
-
-      result.devices.forEach(device => {
-        onDeviceDiscovered?.(device);
+      const result = await fullScan({
+        pingTimeout: 1000,
+        mdnsTimeout: 3,
+        ssdpTimeout: 3,
       });
-    } catch (error) {
-      console.error('Scan failed:', error);
-      alert('Erreur lors du scan réseau');
-    } finally {
-      setIsScanning(false);
-      setTimeout(() => setProgress(0), 1000);
+
+      setScanHistory((prev) => [
+        {
+          time: new Date().toLocaleTimeString("fr-FR", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          count: result.devices.length,
+        },
+        ...prev,
+      ]);
+
+      // Convertir vers le type frontend
+      result.devices.forEach((dev: TauriDiscoveredDevice) => {
+        onDeviceDiscovered?.({
+          id: `tauri-${dev.ip}`,
+          ip: dev.ip,
+          mac: dev.mac,
+          hostname: dev.hostname,
+          manufacturer: dev.manufacturer,
+          deviceType: dev.device_type as any,
+          status: dev.status as any,
+          discoveryMethod: dev.discovery_method as any,
+          confidence: dev.confidence,
+          lastSeen: new Date().toISOString(),
+          sources: dev.sources,
+          services: dev.services,
+        });
+      });
+    } catch (e: any) {
+      // Fallback navigateur si Tauri indisponible
+      if (e?.message?.includes("TAURI_UNAVAILABLE")) {
+        setError(
+          "Mode navigateur : scan limité à WebRTC. Utilisez l'application desktop Tauri pour un scan complet."
+        );
+        // Tentative fallback avec interfaces navigateur
+        try {
+          const ifaces = await getInterfaces();
+          if (ifaces.length > 0) {
+            setError(
+              `Interface détectée : ${ifaces[0].address}. Le scan complet nécessite le backend Tauri.`
+            );
+          }
+        } catch {}
+      } else {
+        setError(e.message || "Erreur de scan");
+      }
     }
-  }, [scanner, permissions, onDeviceDiscovered]);
+  }, [fullScan, getInterfaces, setError, onDeviceDiscovered]);
 
-  const handleStopScan = useCallback(() => {
-    scanner.stopScan();
-    setIsScanning(false);
-  }, [scanner]);
-
-  const handleAddDevice = useCallback((device: DiscoveredDevice) => {
-    onAddDevice?.(device);
-  }, [onAddDevice]);
-
-  const formatTime = (timestamp: string) => {
-    return new Date(timestamp).toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const formatDuration = (ms: number) => {
+    if (ms < 1000) return `${ms}ms`;
+    return `${(ms / 1000).toFixed(1)}s`;
   };
 
-  const getFilteredDevices = () => {
-    if (!scanResult) return [];
-    
-    if (filter === 'all') return scanResult.devices;
-    
-    return scanResult.devices.filter(device => {
-      if (filter === 'computers') return device.deviceType.includes('computer');
-      if (filter === 'consoles') return device.deviceType.includes('console');
-      if (filter === 'phones') return device.deviceType === 'smartphone' || device.deviceType === 'tablet';
-      if (filter === 'televisions') return device.deviceType === 'television';
-      if (filter === 'iot') return device.deviceType === 'iot';
-      if (filter === 'unknown') return device.deviceType === 'unknown';
-      return true;
-    });
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'online': return '#00ff96';
-      case 'offline': return '#ff3232';
-      default: return '#ffc800';
-    }
+  const getDeviceIcon = (type: string) => {
+    const icons: Record<string, string> = {
+      computer: "💻",
+      "computer-windows": "🖥️",
+      "computer-linux": "🐧",
+      "computer-macos": "🍎",
+      console: "🎮",
+      "console-ps4": "🎮",
+      "console-ps5": "🎮",
+      "console-xbox": "🎮",
+      television: "📺",
+      smartphone: "📱",
+      tablet: "📱",
+      printer: "🖨️",
+      router: "🌐",
+      iot: "🏠",
+      speaker: "🔊",
+      unknown: "❓",
+    };
+    return icons[type] || "❓";
   };
 
   const getConfidenceColor = (confidence: number) => {
-    if (confidence >= 70) return '#00ff96';
-    if (confidence >= 40) return '#ffc800';
-    return '#ff3232';
+    if (confidence >= 75) return "var(--accent-green)";
+    if (confidence >= 50) return "var(--accent-yellow)";
+    return "var(--accent-red)";
+  };
+
+  const handleAdd = (device: TauriDiscoveredDevice) => {
+    onAddDevice?.({
+      id: `tauri-${device.ip}`,
+      ip: device.ip,
+      mac: device.mac,
+      hostname: device.hostname,
+      manufacturer: device.manufacturer,
+      deviceType: device.device_type as any,
+      status: device.status as any,
+      discoveryMethod: device.discovery_method as any,
+      confidence: device.confidence,
+      lastSeen: new Date().toISOString(),
+      sources: device.sources,
+      services: device.services,
+    });
   };
 
   return (
     <div className="network-scanner">
       <div className="scanner-header">
-        <h2>Scanner Réseau</h2>
-        <p>Découvrez les appareils connectés à votre réseau local</p>
+        <div className="header-content">
+          <h2>Scanner Réseau</h2>
+          <p>
+            {isNative
+              ? "Scan complet : Ping + ARP + mDNS + SSDP"
+              : "Mode navigateur — fonctionnalités limitées"}
+          </p>
+        </div>
+        {isNative && (
+          <div className="native-badge">
+            <span className="badge-dot" />
+            <span>Backend natif actif</span>
+          </div>
+        )}
       </div>
 
       <div className="scanner-controls">
-        {!isScanning ? (
-          <button 
-            className="scan-btn"
-            onClick={handleScan}
-            disabled={!permissions.isScanAllowed()}
-          >
-            {lastScanTime ? '🔄 Relancer le scan' : '📡 SCANNER MON RÉSEAU'}
-          </button>
-        ) : (
-          <button 
-            className="stop-btn"
-            onClick={handleStopScan}
-          >
-            ⏹ Arrêter le scan
-          </button>
-        )}
+        <button
+          className={`scan-btn ${isScanning ? "scanning" : ""}`}
+          onClick={handleScan}
+          disabled={isScanning}
+        >
+          {isScanning ? (
+            <>
+              <span className="spinner" />
+              <span>Scan en cours...</span>
+            </>
+          ) : lastResult ? (
+            <>🔄 Relancer le scan</>
+          ) : (
+            <>📡 SCANNER MON RÉSEAU</>
+          )}
+        </button>
 
-        {lastScanTime && (
-          <div className="last-scan">
-            Dernier scan : {formatTime(lastScanTime)}
+        {lastResult && (
+          <div className="scan-stats">
+            <div className="stat">
+              <span className="stat-label">Durée</span>
+              <span className="stat-value">{formatDuration(lastResult.duration_ms)}</span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">Appareils</span>
+              <span className="stat-value">{lastResult.devices.length}</span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">Interfaces</span>
+              <span className="stat-value">{lastResult.interfaces.length}</span>
+            </div>
           </div>
         )}
       </div>
 
-      {isScanning && (
-        <div className="scan-progress">
-          <div className="progress-bar">
-            <div 
-              className="progress-fill" 
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <div className="progress-text">Scan en cours...</div>
+      {error && (
+        <div className="scan-error">
+          <span className="error-icon">⚠️</span>
+          <span>{error}</span>
+          <button className="error-dismiss" onClick={() => setError(null)}>
+            ✕
+          </button>
         </div>
       )}
 
-      {scanResult && (
-        <div className="scan-results">
-          <div className="results-header">
-            <h3>
-              Appareils détectés ({scanResult.devicesFound})
-            </h3>
-            
-            <div className="results-filters">
-              <button 
-                className={filter === 'all' ? 'active' : ''}
-                onClick={() => setFilter('all')}
-              >
-                Tous ({scanResult.devicesFound})
-              </button>
-              <button 
-                className={filter === 'computers' ? 'active' : ''}
-                onClick={() => setFilter('computers')}
-              >
-                Ordinateurs
-              </button>
-              <button 
-                className={filter === 'consoles' ? 'active' : ''}
-                onClick={() => setFilter('consoles')}
-              >
-                Consoles
-              </button>
-              <button 
-                className={filter === 'phones' ? 'active' : ''}
-                onClick={() => setFilter('phones')}
-              >
-                Téléphones
-              </button>
-              <button 
-                className={filter === 'televisions' ? 'active' : ''}
-                onClick={() => setFilter('televisions')}
-              >
-                Télévisions
-              </button>
-              <button 
-                className={filter === 'unknown' ? 'active' : ''}
-                onClick={() => setFilter('unknown')}
-              >
-                Inconnus
-              </button>
-            </div>
-          </div>
-
-          <div className="devices-grid">
-            {getFilteredDevices().map(device => (
-              <div key={device.ip} className="device-card">
-                <div className="device-header">
-                  <span className="device-icon">
-                    {device.deviceType.includes('console') ? '🎮' :
-                     device.deviceType.includes('computer') ? '💻' :
-                     device.deviceType === 'television' ? '📺' :
-                     device.deviceType === 'smartphone' || device.deviceType === 'tablet' ? '📱' :
-                     device.deviceType === 'printer' ? '🖨️' :
-                     device.deviceType === 'router' ? '🌐' : '❓'}
-                  </span>
-                  <div className="device-info">
-                    <h4>{device.hostname || device.ip}</h4>
-                    <span className="device-ip">{device.ip}</span>
-                  </div>
-                  <span 
-                    className="device-status"
-                    style={{ color: getStatusColor(device.status) }}
-                  >
-                    {device.status === 'online' ? '●' : device.status === 'offline' ? '○' : '?'}
-                  </span>
-                </div>
-
-                <div className="device-details">
-                  {device.mac && (
-                    <div className="detail-row">
-                      <span className="label">MAC:</span>
-                      <span className="value">{device.mac}</span>
-                    </div>
-                  )}
-                  {device.manufacturer && (
-                    <div className="detail-row">
-                      <span className="label">Fabricant:</span>
-                      <span className="value">{device.manufacturer}</span>
-                    </div>
-                  )}
-                  <div className="detail-row">
-                    <span className="label">Type:</span>
-                    <span className="value">
-                      {device.deviceType.includes('console') ? 'Console' :
-                       device.deviceType.includes('computer') ? 'Ordinateur' :
-                       device.deviceType === 'television' ? 'Télévision' :
-                       device.deviceType === 'smartphone' || device.deviceType === 'tablet' ? 'Mobile' :
-                       device.deviceType === 'printer' ? 'Imprimante' :
-                       device.deviceType === 'router' ? 'Routeur' :
-                       device.deviceType === 'iot' ? 'Objet connecté' :
-                       'Inconnu'}
-                    </span>
-                  </div>
-                  <div className="detail-row">
-                    <span className="label">Méthode:</span>
-                    <span className="value">{device.discoveryMethod.toUpperCase()}</span>
-                  </div>
-                </div>
-
-                <div className="confidence-bar">
-                  <div className="confidence-label">Confiance:</div>
-                  <div className="confidence-track">
-                    <div 
-                      className="confidence-fill"
-                      style={{ 
-                        width: `${device.confidence}%`,
-                        backgroundColor: getConfidenceColor(device.confidence)
-                      }}
-                    />
-                  </div>
-                  <span className="confidence-value">{device.confidence}%</span>
-                </div>
-
-                {device.sources.length > 0 && (
-                  <div className="sources">
-                    <span className="sources-label">Sources:</span>
-                    <div className="sources-list">
-                      {device.sources.map((source, idx) => (
-                        <span key={idx} className="source-tag">{source}</span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="device-actions">
-                  <button 
-                    className="action-btn add-btn"
-                    onClick={() => handleAddDevice(device)}
-                  >
-                    ✓ Ajouter à JARVIS
-                  </button>
-                  <button className="action-btn info-btn">
-                    ℹ Infos
-                  </button>
-                  <button className="action-btn ignore-btn">
-                    ✗ Ignorer
-                  </button>
-                </div>
+      {lastResult && lastResult.interfaces.length > 0 && (
+        <div className="network-interfaces">
+          <h3>Interfaces réseau détectées</h3>
+          <div className="interfaces-grid">
+            {lastResult.interfaces.map((iface, idx) => (
+              <div key={idx} className="interface-card">
+                <div className="interface-name">{iface.name}</div>
+                <div className="interface-ip">{iface.address}</div>
+                <div className="interface-subnet">{iface.subnet}</div>
+                <span className="interface-status active">Active</span>
               </div>
             ))}
           </div>
+        </div>
+      )}
 
-          {scanResult.errors.length > 0 && (
+      {lastResult && (
+        <div className="scan-results">
+          <div className="results-header">
+            <h3>
+              Appareils détectés ({lastResult.devices.length})
+            </h3>
+          </div>
+
+          {lastResult.devices.length === 0 ? (
+            <div className="no-devices-found">
+              <div className="empty-icon">📡</div>
+              <p>Aucun appareil détecté sur le réseau local</p>
+              <p className="hint">
+                Vérifiez que vos appareils sont allumés et connectés au même réseau.
+              </p>
+            </div>
+          ) : (
+            <div className="devices-grid">
+              {lastResult.devices.map((device) => (
+                <div key={device.ip} className="device-card">
+                  <div className="device-header">
+                    <span className="device-icon">
+                      {getDeviceIcon(device.device_type)}
+                    </span>
+                    <div className="device-info">
+                      <h4>{device.hostname || device.ip}</h4>
+                      <span className="device-ip">{device.ip}</span>
+                    </div>
+                    <span className="device-status-dot online" />
+                  </div>
+
+                  <div className="device-details">
+                    {device.mac && (
+                      <div className="detail-row">
+                        <span className="label">MAC</span>
+                        <span className="value">{device.mac}</span>
+                      </div>
+                    )}
+                    {device.manufacturer && (
+                      <div className="detail-row">
+                        <span className="label">Fabricant</span>
+                        <span className="value">{device.manufacturer}</span>
+                      </div>
+                    )}
+                    <div className="detail-row">
+                      <span className="label">Type</span>
+                      <span className="value">{device.device_type}</span>
+                    </div>
+                    <div className="detail-row">
+                      <span className="label">Méthode</span>
+                      <span className="value">{device.discovery_method.toUpperCase()}</span>
+                    </div>
+                  </div>
+
+                  <div className="confidence-bar">
+                    <span className="confidence-label">Confiance</span>
+                    <div className="confidence-track">
+                      <div
+                        className="confidence-fill"
+                        style={{
+                          width: `${device.confidence}%`,
+                          backgroundColor: getConfidenceColor(device.confidence),
+                        }}
+                      />
+                    </div>
+                    <span className="confidence-value">{device.confidence}%</span>
+                  </div>
+
+                  {device.sources.length > 0 && (
+                    <div className="sources">
+                      {device.sources.map((s, i) => (
+                        <span key={i} className="source-tag">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="device-actions">
+                    <button className="action-btn add-btn" onClick={() => handleAdd(device)}>
+                      ✓ Ajouter à JARVIS
+                    </button>
+                    <button className="action-btn ignore-btn">✗ Ignorer</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {lastResult.errors.length > 0 && (
             <div className="scan-errors">
-              <h4>Informations techniques:</h4>
+              <h4>Informations techniques</h4>
               <ul>
-                {scanResult.errors.map((error, idx) => (
-                  <li key={idx}>{error}</li>
+                {lastResult.errors.map((err, idx) => (
+                  <li key={idx}>{err}</li>
                 ))}
               </ul>
             </div>
@@ -295,11 +314,15 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
         </div>
       )}
 
-      {!scanResult && !isScanning && (
+      {!lastResult && !isScanning && (
         <div className="no-results">
           <div className="no-results-icon">📡</div>
           <h3>Aucun scan effectué</h3>
-          <p>Cliquez sur "SCANNER MON RÉSEAU" pour découvrir les appareils</p>
+          <p>
+            {isNative
+              ? "Cliquez sur « SCANNER MON RÉSEAU » pour découvrir tous les appareils de votre réseau local"
+              : "Le scan complet nécessite l'application desktop Tauri. En mode navigateur, seul WebRTC est disponible."}
+          </p>
         </div>
       )}
     </div>

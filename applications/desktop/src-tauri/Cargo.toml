@@ -1,9 +1,10 @@
 [package]
 name = "seuli-os-desktop"
-version = "1.0.0"
-description = "SEULI OS Companion Desktop Application"
+version = "2.0.0"
+description = "SEULI OS JARVIS - Companion Desktop Application"
 authors = ["SEULI OS Team"]
 edition = "2021"
+rust-version = "1.70"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -12,3 +13,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+mdns-sd = "0.11"
+network-interface = "1"
