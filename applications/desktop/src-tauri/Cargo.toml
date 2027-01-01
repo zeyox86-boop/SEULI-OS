@@ -1,8 +1,8 @@
 [package]
 name = "seuli-os-desktop"
 version = "2.0.0"
-description = "SEULI OS JARVIS - Companion Desktop Application"
-authors = ["SEULI OS Team"]
+description = "SEULI OS JARVIS Desktop"
+authors = ["SEULI OS"]
 edition = "2021"
 rust-version = "1.70"
 

@@ -22,29 +22,57 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
     getInterfaces,
   } = useTauriNetwork();
 
+  const [localLastResult, setLocalLastResult] = useState<TauriScanResult | null>(null);
+  const displayResult = localLastResult || lastResult;
+
   const [scanHistory, setScanHistory] = useState<Array<{ time: string; count: number }>>([]);
 
   const handleScan = useCallback(async () => {
     try {
-      const result = await fullScan({
-        pingTimeout: 1000,
-        mdnsTimeout: 3,
-        ssdpTimeout: 3,
-      });
+      // D'abord récupérer les interfaces
+      const interfaces = await getInterfaces();
+      
+      if (interfaces.length === 0) {
+        setError("Aucune interface réseau détectée");
+        return;
+      }
 
+      // Scanner chaque sous-réseau
+      const allResults: TauriScanResult[] = [];
+      
+      for (const iface of interfaces) {
+        if (iface.subnet) {
+          const result = await fullScan(iface.subnet, 1000);
+          allResults.push(result);
+        }
+      }
+
+      // Fusionner les résultats
+      const mergedDevices = allResults.flatMap(r => r.devices);
+      const totalDuration = allResults.reduce((sum, r) => sum + r.duration_ms, 0);
+
+      const mergedResult: TauriScanResult = {
+        timestamp: new Date().toISOString(),
+        duration_ms: totalDuration,
+        interfaces,
+        devices: mergedDevices,
+        errors: [],
+      };
+
+      setLocalLastResult(mergedResult);
       setScanHistory((prev) => [
         {
           time: new Date().toLocaleTimeString("fr-FR", {
             hour: "2-digit",
             minute: "2-digit",
           }),
-          count: result.devices.length,
+          count: mergedDevices.length,
         },
         ...prev,
       ]);
 
       // Convertir vers le type frontend
-      result.devices.forEach((dev: TauriDiscoveredDevice) => {
+      mergedDevices.forEach((dev) => {
         onDeviceDiscovered?.({
           id: `tauri-${dev.ip}`,
           ip: dev.ip,
@@ -61,20 +89,10 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
         });
       });
     } catch (e: any) {
-      // Fallback navigateur si Tauri indisponible
       if (e?.message?.includes("TAURI_UNAVAILABLE")) {
         setError(
-          "Mode navigateur : scan limité à WebRTC. Utilisez l'application desktop Tauri pour un scan complet."
+          "Mode navigateur : scan limité. Utilisez l'application desktop Tauri pour un scan complet."
         );
-        // Tentative fallback avec interfaces navigateur
-        try {
-          const ifaces = await getInterfaces();
-          if (ifaces.length > 0) {
-            setError(
-              `Interface détectée : ${ifaces[0].address}. Le scan complet nécessite le backend Tauri.`
-            );
-          }
-        } catch {}
       } else {
         setError(e.message || "Erreur de scan");
       }
@@ -161,26 +179,26 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
               <span className="spinner" />
               <span>Scan en cours...</span>
             </>
-          ) : lastResult ? (
+          ) : displayResult ? (
             <>🔄 Relancer le scan</>
           ) : (
             <>📡 SCANNER MON RÉSEAU</>
           )}
         </button>
 
-        {lastResult && (
+        {displayResult && (
           <div className="scan-stats">
             <div className="stat">
               <span className="stat-label">Durée</span>
-              <span className="stat-value">{formatDuration(lastResult.duration_ms)}</span>
+              <span className="stat-value">{formatDuration(displayResult.duration_ms)}</span>
             </div>
             <div className="stat">
               <span className="stat-label">Appareils</span>
-              <span className="stat-value">{lastResult.devices.length}</span>
+              <span className="stat-value">{displayResult.devices.length}</span>
             </div>
             <div className="stat">
               <span className="stat-label">Interfaces</span>
-              <span className="stat-value">{lastResult.interfaces.length}</span>
+              <span className="stat-value">{displayResult.interfaces.length}</span>
             </div>
           </div>
         )}
@@ -196,11 +214,11 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
         </div>
       )}
 
-      {lastResult && lastResult.interfaces.length > 0 && (
+      {displayResult && displayResult.interfaces.length > 0 && (
         <div className="network-interfaces">
           <h3>Interfaces réseau détectées</h3>
           <div className="interfaces-grid">
-            {lastResult.interfaces.map((iface, idx) => (
+            {displayResult.interfaces.map((iface, idx) => (
               <div key={idx} className="interface-card">
                 <div className="interface-name">{iface.name}</div>
                 <div className="interface-ip">{iface.address}</div>
@@ -212,15 +230,15 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
         </div>
       )}
 
-      {lastResult && (
+      {displayResult && (
         <div className="scan-results">
           <div className="results-header">
             <h3>
-              Appareils détectés ({lastResult.devices.length})
+              Appareils détectés ({displayResult.devices.length})
             </h3>
           </div>
 
-          {lastResult.devices.length === 0 ? (
+          {displayResult.devices.length === 0 ? (
             <div className="no-devices-found">
               <div className="empty-icon">📡</div>
               <p>Aucun appareil détecté sur le réseau local</p>
@@ -230,7 +248,7 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
             </div>
           ) : (
             <div className="devices-grid">
-              {lastResult.devices.map((device) => (
+              {displayResult.devices.map((device) => (
                 <div key={device.ip} className="device-card">
                   <div className="device-header">
                     <span className="device-icon">
@@ -301,11 +319,11 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
             </div>
           )}
 
-          {lastResult.errors.length > 0 && (
+          {displayResult.errors.length > 0 && (
             <div className="scan-errors">
               <h4>Informations techniques</h4>
               <ul>
-                {lastResult.errors.map((err, idx) => (
+                {displayResult.errors.map((err, idx) => (
                   <li key={idx}>{err}</li>
                 ))}
               </ul>
@@ -314,7 +332,7 @@ const NetworkScannerComponent: React.FC<NetworkScannerProps> = ({
         </div>
       )}
 
-      {!lastResult && !isScanning && (
+      {!displayResult && !isScanning && (
         <div className="no-results">
           <div className="no-results-icon">📡</div>
           <h3>Aucun scan effectué</h3>
