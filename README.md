@@ -81,6 +81,7 @@ Ces applications sont des composants distincts du noyau. Leur disponibilité doi
 
 ## Automatisation
 
+<<<<<<< HEAD
 Les workflows GitHub Actions ont vocation à automatiser :
 
 - la compilation ;
@@ -89,6 +90,61 @@ Les workflows GitHub Actions ont vocation à automatiser :
 - la génération de l’ISO ;
 - les tests de démarrage disponibles ;
 - la publication des artefacts de compilation.
+=======
+## Écosystème SEULI OS
+
+### Application Android
+
+Application companion pour Android (Kotlin + Jetpack Compose) :
+- 📖 Documentation : [`docs/ANDROID.md`](docs/ANDROID.md)
+- 📁 Source : `applications/android/`
+- 🔧 Build : `cd applications/android && ./gradlew assembleDebug`
+
+### Application Desktop
+
+Application de bureau multiplateforme (Tauri 2.0 + React + TypeScript) :
+- 📖 Documentation : [`docs/DESKTOP_APP.md`](docs/DESKTOP_APP.md)
+- 📁 Source : `applications/desktop/`
+- 🔧 Build : `cd applications/desktop && npm install && npx tauri build`
+
+### VirtualBox
+
+Lancement de SEULI OS dans VirtualBox :
+- 📖 Documentation : [`docs/VIRTUALBOX.md`](docs/VIRTUALBOX.md)
+- 🔧 Lancement : `./tools/run_virtualbox.sh build/seuli-os.iso`
+
+### Interface Graphique Native
+
+GUI native du noyau (en développement) :
+- 📖 Documentation : [`docs/GUI.md`](docs/GUI.md)
+- 📁 Source : `gui/` (à venir)
+
+### Workflows CI/CD
+
+| Workflow | Description |
+|----------|-------------|
+| `build-release-iso.yml` | Compilation noyau + ISO + QEMU |
+| `qemu-boot.yml` | Validation du démarrage QEMU |
+| `android-build.yml` | Compilation APK Android |
+| `desktop-build.yml` | Vérification frontend Desktop |
+| `full-ci.yml` | Pipeline complète (noyau + ISO + Android + Desktop) |
+| `nightly-build.yml` | Compilation nocturne automatique |
+
+## Feuille de route
+
+📖 **[docs/ROADMAP.md](docs/ROADMAP.md)**
+
+## Limites connues
+
+- **Tests sous émulateur Unicorn** : QEMU non disponible dans le sandbox. Le démarrage réel
+  sur QEMU reste à vérifier manuellement avec les commandes ci-dessus.
+- **SEULIFS** : système de fichiers plat (pas de répertoires imbriqués), écriture non implémentée
+  (atan_write_sectors retourne ENOSYS).
+- **RTL8139** : polling uniquement (pas d'interruptions), pas de pile TCP/IP.
+- **Framebuffer** : console texte 8×16 uniquement (GUI native en développement).
+- **Syscalls** : ABI v0.1 limité à 6 appels (WRITE, YIELD, GETPID, UPTIME, EXIT, MEMINFO).
+- **Installation disque** : Non implémentée. Boot depuis ISO uniquement.
+>>>>>>> f28cb04 (feat: complete ecosystem - Android app, Desktop app, VirtualBox tools, full CI)
 
 Consulter l’onglet [Actions](https://github.com/zeyox86-boop/SEULI-OS/actions) pour voir les exécutions et leurs résultats.
 
