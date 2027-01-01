@@ -362,14 +362,23 @@ jobs:
         working-directory: applications/desktop/src-tauri
         run: |
           echo "=== Checking Rust compilation ==="
-          cargo check --verbose 2>&1 | tee cargo-check.log
-          CHECK_EXIT=${PIPESTATUS[0]}
+          echo "Cargo version: $(cargo --version)"
+          echo "Rust version: $(rustc --version)"
+          echo ""
+          echo "Cargo.toml contents:"
+          cat Cargo.toml
+          echo ""
+          echo "Running cargo check..."
+          echo ""
+          
+          set +e
+          cargo check --verbose 2>&1
+          CHECK_EXIT=$?
+          set -e
           
           if [ $CHECK_EXIT -ne 0 ]; then
             echo ""
-            echo "❌ Rust compilation check failed"
-            echo "=== Last 50 lines ==="
-            tail -50 cargo-check.log
+            echo "❌ Rust compilation check failed (exit $CHECK_EXIT)"
             exit $CHECK_EXIT
           fi
           
@@ -555,14 +564,23 @@ jobs:
         shell: bash
         run: |
           echo "=== Checking Rust compilation ==="
-          cargo check --verbose 2>&1 | tee cargo-check.log
-          CHECK_EXIT=${PIPESTATUS[0]}
+          echo "Cargo version: $(cargo --version)"
+          echo "Rust version: $(rustc --version)"
+          echo ""
+          echo "Cargo.toml contents:"
+          cat Cargo.toml
+          echo ""
+          echo "Running cargo check..."
+          echo ""
+          
+          set +e
+          cargo check --verbose 2>&1
+          CHECK_EXIT=$?
+          set -e
           
           if [ $CHECK_EXIT -ne 0 ]; then
             echo ""
-            echo "❌ Rust compilation check failed"
-            echo "=== Last 50 lines ==="
-            tail -50 cargo-check.log
+            echo "❌ Rust compilation check failed (exit $CHECK_EXIT)"
             exit $CHECK_EXIT
           fi
           
