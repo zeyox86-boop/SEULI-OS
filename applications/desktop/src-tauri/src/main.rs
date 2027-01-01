@@ -6,9 +6,12 @@
 mod network;
 
 fn main() {
-    tauri::Builder::default()
-        // Enregistrer les commandes réseau (scan, ARP, mDNS, SSDP)
-        .invoke_handler(network::network_handlers())
+    let mut app = tauri::Builder::default();
+    
+    // Enregistrer les commandes réseau (scan, ARP, SSDP)
+    network::register_network_commands(&mut app);
+    
+    app
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
