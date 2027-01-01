@@ -35,13 +35,7 @@ jobs:
           ls -la
           echo ""
           echo "=== Starting make ==="
-          script -q -c "make clean && make" /tmp/make_output.txt
-          MAKE_EXIT=$?
-          echo ""
-          echo "=== Make exit code: $MAKE_EXIT ==="
-          echo ""
-          echo "=== Full make output ==="
-          cat /tmp/make_output.txt
+          make clean && make
           echo ""
           echo "=== Build directory ==="
           ls -la build/ 2>/dev/null || echo "build/ does not exist"
@@ -53,7 +47,6 @@ jobs:
           fi
           echo "SUCCESS: ELF file exists"
           ls -lh build/seuli-kernel.elf
-          exit $MAKE_EXIT
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
