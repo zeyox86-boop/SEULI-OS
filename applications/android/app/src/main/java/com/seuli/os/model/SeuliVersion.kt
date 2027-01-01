@@ -29,5 +29,8 @@ data class SeuliVersion(
         get() = !isStable
     
     val releaseBadge: String
-        get() = if (isStable) "STABLE" else "DEV"
+        get() = if (isStable) "✅ STABLE" else "🔧 DEV"
+    
+    val downloadInfo: String
+        get() = "Version $version • Build $buildNumber • ${releaseBadge}"
 }
