@@ -170,6 +170,13 @@ jobs:
           fi
 
           echo "=== Checking boot log: $LOG ==="
+          echo ""
+          echo "=== Full log content ==="
+          cat "$LOG" 2>/dev/null || echo "(log file is empty or does not exist)"
+          echo ""
+          echo "=== Log file size ==="
+          ls -lh "$LOG" 2>/dev/null || echo "(log file does not exist)"
+          echo ""
 
           EXPECTED=(
             "SEULI KERNEL"
