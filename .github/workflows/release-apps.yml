@@ -366,17 +366,27 @@ jobs:
           echo "Cargo version: $(cargo --version)"
           echo "Node version: $(node --version)"
           echo ""
+          echo "Frontend dist contents:"
+          ls -la dist/ 2>/dev/null || echo "dist/ not found"
+          echo ""
+          echo "Tauri config:"
+          cat src-tauri/tauri.conf.json
+          echo ""
           
-          # Build avec logs complets
+          # Build avec logs complets - capturer stderr séparément
+          set +e
           npx tauri build --verbose 2>&1 | tee tauri-build.log
-          
           BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
           
           if [ $BUILD_EXIT -ne 0 ]; then
             echo ""
             echo "❌ Tauri build failed (exit $BUILD_EXIT)"
             echo "=== Last 100 lines of build log ==="
             tail -100 tauri-build.log
+            echo ""
+            echo "=== Cargo error output ==="
+            cd src-tauri && cargo build --release --verbose 2>&1 | tail -50 || true
             exit $BUILD_EXIT
           fi
           
@@ -463,6 +473,18 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-build-logs-linux
+          path: |
+            applications/desktop/tauri-build.log
+            applications/desktop/src-tauri/target/release/build/*/output
+            applications/desktop/src-tauri/target/release/build/*/stderr
+          retention-days: 7
+          if-no-files-found: warn
+
   # ═══════════════════════════════════════════════════════════
   # JOB 4 : Build Desktop Windows (EXE + MSI)
   # ═══════════════════════════════════════════════════════════
@@ -520,17 +542,24 @@ jobs:
           echo "Cargo version: $(cargo --version)"
           echo "Node version: $(node --version)"
           echo ""
+          echo "Frontend dist contents:"
+          ls -la dist/ 2>/dev/null || echo "dist/ not found"
+          echo ""
           
           # Build avec logs complets
+          set +e
           npx tauri build --verbose 2>&1 | tee tauri-build.log
-          
           BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
           
           if [ $BUILD_EXIT -ne 0 ]; then
             echo ""
             echo "❌ Tauri build failed (exit $BUILD_EXIT)"
             echo "=== Last 100 lines of build log ==="
             tail -100 tauri-build.log
+            echo ""
+            echo "=== Cargo error output ==="
+            cd src-tauri && cargo build --release --verbose 2>&1 | tail -50 || true
             exit $BUILD_EXIT
           fi
           
@@ -606,6 +635,18 @@ jobs:
           path: release-files/SEULI-OS-Windows-*
           retention-days: 30
           if-no-files-found: error
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-build-logs-windows
+          path: |
+            applications/desktop/tauri-build.log
+            applications/desktop/src-tauri/target/release/build/*/output
+            applications/desktop/src-tauri/target/release/build/*/stderr
+          retention-days: 7
+          if-no-files-found: warn
 
   # ═══════════════════════════════════════════════════════════
   # JOB 5 : Créer la GitHub Release

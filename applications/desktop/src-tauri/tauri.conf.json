@@ -4,8 +4,6 @@
   "version": "1.0.0",
   "identifier": "com.seuli.os.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build",
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist"
   },
