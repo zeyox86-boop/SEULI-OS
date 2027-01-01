@@ -8,6 +8,10 @@ fn main() {
             network::get_interfaces,
             network::ping_host,
             network::get_arp_cache,
+            network::resolve_hostname,
+            network::detect_services,
+            network::full_network_scan,
+            network::send_wol,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

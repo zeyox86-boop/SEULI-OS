@@ -6,6 +6,96 @@
   margin: 0 auto;
 }
 
+/* New/Known device distinction */
+.device-card.new-device {
+  border-color: var(--accent-yellow);
+  box-shadow: 0 0 12px rgba(255, 204, 0, 0.15);
+}
+
+.device-card.known-device {
+  opacity: 0.85;
+}
+
+.new-badge {
+  padding: 0.2rem 0.6rem;
+  background: var(--accent-yellow);
+  color: #000;
+  border-radius: 10px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+/* Services section */
+.services-section {
+  margin-bottom: 0.75rem;
+}
+
+.services-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-bottom: 0.4rem;
+}
+
+.services-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.service-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.5rem;
+  background: rgba(0, 255, 136, 0.08);
+  border: 1px solid rgba(0, 255, 136, 0.3);
+  border-radius: 10px;
+  font-size: 0.72rem;
+  color: var(--accent-green);
+}
+
+/* WoL button */
+.wol-btn {
+  background: rgba(255, 204, 0, 0.15) !important;
+  border-color: var(--accent-yellow) !important;
+  color: var(--accent-yellow) !important;
+}
+
+.wol-btn:hover {
+  background: rgba(255, 204, 0, 0.25) !important;
+}
+
+.known-label {
+  font-size: 0.8rem;
+  color: var(--accent-green);
+  padding: 0.5rem;
+}
+
+/* Interface MAC */
+.interface-mac {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-family: monospace;
+  margin-top: 0.25rem;
+}
+
+/* Mono font for MAC addresses */
+.mono {
+  font-family: monospace;
+  font-size: 0.85rem;
+}
+
+/* Stat colors */
+.stat.new .stat-value {
+  color: var(--accent-yellow);
+}
+
+.stat.known .stat-value {
+  color: var(--accent-green);
+}
+
 .scanner-header {
   display: flex;
   justify-content: space-between;

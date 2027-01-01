@@ -11,6 +11,7 @@ interface DeviceNamingDialogProps {
   onConfirm: (name: string, category: string) => void;
   onIgnore: () => void;
   onLater: () => void;
+  queueCount?: number;
 }
 
 const CATEGORIES = [
@@ -31,6 +32,7 @@ const DeviceNamingDialog: React.FC<DeviceNamingDialogProps> = ({
   onConfirm,
   onIgnore,
   onLater,
+  queueCount = 0,
 }) => {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('other');
@@ -71,7 +73,12 @@ const DeviceNamingDialog: React.FC<DeviceNamingDialogProps> = ({
     <div className="device-naming-overlay">
       <div className="device-naming-dialog">
         <div className="dialog-header">
-          <h2>NOUVEL APPAREIL DÉTECTÉ</h2>
+          <div>
+            <h2>NOUVEL APPAREIL DÉTECTÉ</h2>
+            {queueCount > 1 && (
+              <span className="queue-count">{queueCount} appareil(s) en attente</span>
+            )}
+          </div>
           <span className="device-icon-large">{getDeviceIcon(device.device_type)}</span>
         </div>
 

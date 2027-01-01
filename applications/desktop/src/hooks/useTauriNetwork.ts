@@ -1,10 +1,11 @@
 import { useState, useCallback } from "react";
 
-// Types en miroir du backend Rust
 export interface TauriNetworkInterface {
   name: string;
   address: string;
   subnet: string;
+  gateway?: string;
+  mac?: string;
   active: boolean;
 }
 
@@ -19,6 +20,15 @@ export interface TauriDiscoveredDevice {
   confidence: number;
   sources: string[];
   services: string[];
+  is_new: boolean;
+}
+
+export interface TauriScanSummary {
+  total_scanned: number;
+  alive: number;
+  new_devices: number;
+  known_devices: number;
+  unreachable: number;
 }
 
 export interface TauriScanResult {
@@ -27,6 +37,7 @@ export interface TauriScanResult {
   interfaces: TauriNetworkInterface[];
   devices: TauriDiscoveredDevice[];
   errors: string[];
+  summary: TauriScanSummary;
 }
 
 function isTauri(): boolean {
@@ -37,16 +48,11 @@ async function invokeTauri<T>(command: string, args?: Record<string, unknown>): 
   if (!isTauri()) {
     throw new Error(`TAURI_UNAVAILABLE: ${command}`);
   }
-
   const tauri = (window as any).__TAURI_INTERNALS__;
   if (!tauri?.invoke) {
     throw new Error("TAURI_INVOKE_UNAVAILABLE");
   }
-
-  return (tauri.invoke as (command: string, args?: Record<string, unknown>) => Promise<T>)(
-    command,
-    args || {}
-  );
+  return tauri.invoke(command, args || {});
 }
 
 export function useTauriNetwork() {
@@ -67,8 +73,7 @@ export function useTauriNetwork() {
   const pingHost = useCallback(async (ip: string, timeoutMs: number = 1000): Promise<boolean> => {
     try {
       return await invokeTauri<boolean>("ping_host", { ip, timeout_ms: timeoutMs });
-    } catch (e: any) {
-      setError(e.message);
+    } catch {
       return false;
     }
   }, []);
@@ -76,71 +81,59 @@ export function useTauriNetwork() {
   const getArpCache = useCallback(async (): Promise<Array<[string, string]>> => {
     try {
       return await invokeTauri<Array<[string, string]>>("get_arp_cache");
-    } catch (e: any) {
-      setError(e.message);
+    } catch {
       return [];
     }
   }, []);
 
+  const resolveHostname = useCallback(async (ip: string): Promise<string | null> => {
+    try {
+      return await invokeTauri<string | null>("resolve_hostname", { ip, timeout_ms: 1000 });
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const detectServices = useCallback(async (ip: string): Promise<string[]> => {
+    try {
+      return await invokeTauri<string[]>("detect_services", { ip, timeout_ms: 300 });
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const sendWoL = useCallback(async (mac: string): Promise<boolean> => {
+    try {
+      return await invokeTauri<boolean>("send_wol", { mac });
+    } catch (e: any) {
+      setError(e.message);
+      return false;
+    }
+  }, []);
+
   const fullScan = useCallback(
-    async (subnet: string, timeoutMs: number = 1000) => {
-      if (isScanning) throw new Error("Scan déjà en cours");
+    async (subnet: string, timeoutMs: number = 1000, knownMacs: string[] = [], knownIps: string[] = []): Promise<TauriScanResult | null> => {
+      if (isScanning) return null;
       setIsScanning(true);
       setError(null);
 
       try {
-        const start = Date.now();
-        const interfaces = await getInterfaces();
-        const arpCache = await getArpCache();
-
-        // Scanner le sous-réseau en parallèle
-        const baseIp = subnet.split('.').slice(0, 3).join('.');
-        const pingPromises = [];
-
-        for (let i = 1; i <= 254; i++) {
-          const ip = `${baseIp}.${i}`;
-          pingPromises.push(
-            pingHost(ip, timeoutMs).then(alive => ({ ip, alive }))
-          );
-        }
-
-        const results = await Promise.all(pingPromises);
-        const devices = results
-          .filter(r => r.alive)
-          .map(r => {
-            const macEntry = arpCache.find(([ip]) => ip === r.ip);
-            return {
-              ip: r.ip,
-              mac: macEntry?.[1] || undefined,
-              hostname: undefined,
-              manufacturer: undefined,
-              device_type: "unknown",
-              status: "online",
-              discovery_method: "ping",
-              confidence: macEntry ? 85 : 80,
-              sources: macEntry ? ["ping", "arp"] : ["ping"],
-              services: [],
-            };
-          });
-
-        const result: TauriScanResult = {
-          timestamp: new Date().toISOString(),
-          duration_ms: Date.now() - start,
-          interfaces,
-          devices,
-          errors: [],
-        };
-
+        const result = await invokeTauri<TauriScanResult>("full_network_scan", {
+          subnet,
+          timeout_ms: timeoutMs,
+          known_macs: knownMacs,
+          known_ips: knownIps,
+        });
         setLastResult(result);
         return result;
       } catch (e: any) {
         setError(e.message);
-        throw e;
+        return null;
       } finally {
         setIsScanning(false);
       }
     },
-    [isScanning, getInterfaces, getArpCache, pingHost]
+    [isScanning]
   );
 
   return {
@@ -152,6 +145,9 @@ export function useTauriNetwork() {
     getInterfaces,
     pingHost,
     getArpCache,
+    resolveHostname,
+    detectServices,
+    sendWoL,
     fullScan,
   };
 }
