@@ -51,14 +51,21 @@ jobs:
       - name: Static boot checks
         run: |
           echo "=== Checking if ELF exists ==="
-          ls -lh build/seuli-kernel.elf || echo "ELF not found"
+          ls -lh build/seuli-kernel.elf || { echo "ELF not found"; exit 1; }
+          echo ""
+          echo "=== Checking ELF magic ==="
+          file build/seuli-kernel.elf || { echo "file command failed"; exit 1; }
           echo ""
           echo "=== Running check_kernel.py ==="
-          python3 scripts/check_kernel.py build/seuli-kernel.elf
+          python3 -u scripts/check_kernel.py build/seuli-kernel.elf 2>&1
           EXIT_CODE=$?
           echo ""
           echo "=== Exit code: $EXIT_CODE ==="
-          exit $EXIT_CODE
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "ERROR: check_kernel.py failed"
+            exit 1
+          fi
+          echo "SUCCESS: All checks passed"
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
