@@ -8,9 +8,10 @@ import JarvisAssistant from "./pages/JarvisAssistant";
 import Network from "./pages/Network";
 import Settings from "./pages/Settings";
 import Security from "./pages/Security";
+import CustomCommandsPage from "./pages/CustomCommands";
 import "./App.css";
 
-type Page = "dashboard" | "devices" | "home3d" | "jarvis" | "network" | "settings" | "security";
+type Page = "dashboard" | "devices" | "home3d" | "jarvis" | "network" | "commands" | "settings" | "security";
 
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
@@ -31,6 +32,8 @@ function App() {
         return <JarvisAssistant />;
       case "network":
         return <Network />;
+      case "commands":
+        return <CustomCommandsPage />;
       case "settings":
         return <Settings />;
       case "security":

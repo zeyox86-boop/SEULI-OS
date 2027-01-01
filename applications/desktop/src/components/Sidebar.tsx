@@ -10,6 +10,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentPage, onNavigate }) => {
   const navItems = [
     { id: "dashboard", label: "Accueil", icon: "home" },
     { id: "devices", label: "Appareils", icon: "devices" },
+    { id: "commands", label: "Commandes", icon: "commands" },
     { id: "home3d", label: "Maison 3D", icon: "home3d" },
     { id: "jarvis", label: "Assistant JARVIS", icon: "assistant" },
     { id: "network", label: "Réseau", icon: "network" },

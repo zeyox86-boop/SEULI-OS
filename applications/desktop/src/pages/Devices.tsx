@@ -1,81 +1,92 @@
-import React, { useState } from 'react';
-import { useJarvis } from '../hooks/useJarvis';
-import DeviceCard from '../components/DeviceCard';
+import React, { useState, useEffect } from 'react';
+import { useDeviceManager } from '../hooks/useDeviceManager';
+import { useTauriNetwork } from '../hooks/useTauriNetwork';
+import ManagedDeviceCard from '../components/ManagedDeviceCard';
 import NetworkScannerComponent from '../components/NetworkScanner';
-import { Device } from '@jarvis-core/types';
+import DeviceNamingDialog from '../components/DeviceNamingDialog';
+import { ManagedDevice } from '../../../../jarvis/device-manager/src/types';
 import './Devices.css';
 
 const Devices: React.FC = () => {
-  const { devices, addDevice, removeDevice, refreshDevices } = useJarvis();
+  const dm = useDeviceManager();
+  const { isNative, lastResult } = useTauriNetwork();
   const [filter, setFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [newDevice, setNewDevice] = useState<Partial<Device>>({
-    name: '',
-    manufacturer: '',
-    model: '',
-    category: 'computer',
-    connection: 'local_network',
-    authorized: true,
-    capabilities: {
-      status: true,
-      wake: true,
-      shutdown: true,
-      restart: true,
-    },
-  });
+  const [namingQueue, setNamingQueue] = useState<any[]>([]);
+  const [currentNaming, setCurrentNaming] = useState<any>(null);
 
-  const filteredDevices = devices.filter(device => {
-    const matchesFilter = filter === 'all' || device.status === filter || device.category === filter;
-    const matchesSearch = device.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         device.manufacturer.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         device.model.toLowerCase().includes(searchTerm.toLowerCase());
+  useEffect(() => {
+    // Check for new devices from last scan
+    if (lastResult) {
+      const newDevices = lastResult.devices.filter(d => d.is_new);
+      if (newDevices.length > 0) {
+        setNamingQueue(newDevices);
+        setCurrentNaming(newDevices[0]);
+      }
+    }
+  }, [lastResult]);
+
+  const filteredDevices = dm.devices.filter(device => {
+    const matchesFilter = filter === 'all' || device.state === filter || device.category === filter;
+    const matchesSearch = device.customName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (device.manufacturer?.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      device.ip?.includes(searchTerm);
     return matchesFilter && matchesSearch;
   });
 
-  const handleAddDevice = () => {
-    if (!newDevice.name) {
-      alert('Le nom de l\'appareil est requis');
-      return;
-    }
-
-    const device: Device = {
-      id: `device-${Date.now()}`,
-      name: newDevice.name!,
-      manufacturer: newDevice.manufacturer || 'Inconnu',
-      model: newDevice.model || 'Inconnu',
-      category: newDevice.category as any || 'computer',
-      status: 'off',
-      connection: newDevice.connection as any || 'local_network',
-      capabilities: newDevice.capabilities as any || {},
-      authorized: newDevice.authorized ?? true,
-      lastSeen: new Date().toISOString(),
-    };
-
-    const success = addDevice(device);
-    if (success) {
-      setShowAddForm(false);
-      setNewDevice({
-        name: '',
-        manufacturer: '',
-        model: '',
-        category: 'computer',
-        connection: 'local_network',
-        authorized: true,
-        capabilities: {
-          status: true,
-          wake: true,
-          shutdown: true,
-          restart: true,
+  const handleConfirmName = async (device: any, name: string, category: string) => {
+    try {
+      const managed: ManagedDevice = {
+        id: `device-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+        customName: name,
+        ip: device.ip,
+        mac: device.mac,
+        hostname: device.hostname,
+        manufacturer: device.manufacturer || 'Inconnu',
+        deviceType: device.device_type || 'unknown',
+        category: category as any,
+        state: 'online',
+        connectionType: 'local_network',
+        lastSeen: new Date().toISOString(),
+        adapterId: 'generic-network',
+        capabilities: [],
+        permissions: {
+          discoveryAllowed: true,
+          controlAllowed: true,
+          dataAllowed: true,
+          grantedAt: new Date().toISOString(),
+          grantedBy: 'user',
         },
+        services: device.services,
+        protocols: [],
+        addedAt: new Date().toISOString(),
+        isFirstTimeSetup: false,
+      };
+
+      dm.confirmDevice(managed, name, category);
+      setNamingQueue(prev => {
+        const remaining = prev.slice(1);
+        setCurrentNaming(remaining.length > 0 ? remaining[0] : null);
+        return remaining;
       });
+    } catch (e: any) {
+      alert(`Erreur: ${e.message}`);
     }
   };
 
-  const handleRemoveDevice = (deviceId: string) => {
-    if (confirm('Êtes-vous sûr de vouloir supprimer cet appareil ?')) {
-      removeDevice(deviceId);
-    }
+  const handleIgnore = () => {
+    setNamingQueue(prev => {
+      const remaining = prev.slice(1);
+      setCurrentNaming(remaining.length > 0 ? remaining[0] : null);
+      return remaining;
+    });
+  };
+
+  const stateCounts = {
+    all: dm.devices.length,
+    online: dm.devices.filter(d => d.state === 'online').length,
+    offline: dm.devices.filter(d => d.state === 'offline').length,
+    standby: dm.devices.filter(d => d.state === 'standby').length,
   };
 
   return (
@@ -83,241 +94,36 @@ const Devices: React.FC = () => {
       <div className="devices-header">
         <div className="devices-title">
           <h1>Mes Appareils</h1>
-          <p>Gérez et contrôlez vos appareils connectés</p>
+          <p>{dm.devices.length} appareil(s) enregistré(s){isNative ? ' — Backend natif actif' : ''}</p>
         </div>
-        
-        <button 
-          className="add-device-btn"
-          onClick={() => setShowAddForm(!showAddForm)}
-        >
-          {showAddForm ? '✕ Annuler' : '+ Ajouter un appareil'}
-        </button>
       </div>
 
-      {/* Scanner Réseau */}
-      <NetworkScannerComponent />
-
-      {showAddForm && (
-        <div className="add-device-form card">
-          <h3>Nouvel appareil</h3>
-          
-          <div className="form-grid">
-            <div className="form-group">
-              <label>Nom *</label>
-              <input
-                type="text"
-                value={newDevice.name}
-                onChange={(e) => setNewDevice({...newDevice, name: e.target.value})}
-                placeholder="Mon PC"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Fabricant</label>
-              <input
-                type="text"
-                value={newDevice.manufacturer}
-                onChange={(e) => setNewDevice({...newDevice, manufacturer: e.target.value})}
-                placeholder="Microsoft"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Modèle</label>
-              <input
-                type="text"
-                value={newDevice.model}
-                onChange={(e) => setNewDevice({...newDevice, model: e.target.value})}
-                placeholder="Windows 11 PC"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Catégorie</label>
-              <select
-                value={newDevice.category}
-                onChange={(e) => setNewDevice({...newDevice, category: e.target.value as any})}
-              >
-                <option value="computer">Ordinateur</option>
-                <option value="television">Télévision</option>
-                <option value="console">Console</option>
-                <option value="light">Lumière</option>
-                <option value="speaker">Enceinte</option>
-                <option value="thermostat">Thermostat</option>
-                <option value="camera">Caméra</option>
-                <option value="lock">Serrure</option>
-                <option value="router">Routeur</option>
-                <option value="phone">Téléphone</option>
-                <option value="appliance">Électroménager</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label>Connexion</label>
-              <select
-                value={newDevice.connection}
-                onChange={(e) => setNewDevice({...newDevice, connection: e.target.value as any})}
-              >
-                <option value="local_network">Réseau local</option>
-                <option value="wifi">WiFi</option>
-                <option value="bluetooth">Bluetooth</option>
-                <option value="usb">USB</option>
-                <option value="hdmi">HDMI</option>
-                <option value="other">Autre</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.authorized}
-                  onChange={(e) => setNewDevice({...newDevice, authorized: e.target.checked})}
-                />
-                Autorisé
-              </label>
-            </div>
-          </div>
-
-          <div className="capabilities-section">
-            <h4>Capacités</h4>
-            <div className="capabilities-grid">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.status}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, status: e.target.checked}
-                  })}
-                />
-                Statut
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.wake}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, wake: e.target.checked}
-                  })}
-                />
-                Réveil
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.shutdown}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, shutdown: e.target.checked}
-                  })}
-                />
-                Arrêt
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.restart}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, restart: e.target.checked}
-                  })}
-                />
-                Redémarrage
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.standby}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, standby: e.target.checked}
-                  })}
-                />
-                Veille
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.volume}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, volume: e.target.checked}
-                  })}
-                />
-                Volume
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.brightness}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, brightness: e.target.checked}
-                  })}
-                />
-                Luminosité
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={newDevice.capabilities?.color}
-                  onChange={(e) => setNewDevice({
-                    ...newDevice,
-                    capabilities: {...newDevice.capabilities, color: e.target.checked}
-                  })}
-                />
-                Couleur
-              </label>
-            </div>
-          </div>
-
-          <div className="form-actions">
-            <button className="btn btn-secondary" onClick={() => setShowAddForm(false)}>
-              Annuler
-            </button>
-            <button className="btn btn-primary" onClick={handleAddDevice}>
-              Ajouter l'appareil
-            </button>
-          </div>
-        </div>
-      )}
+      <div className="scanner-section">
+        <h2>Scanner Réseau</h2>
+        <NetworkScannerComponent />
+      </div>
 
       <div className="devices-controls">
         <div className="devices-filters">
-          <button
-            className={`filter-btn ${filter === 'all' ? 'active' : ''}`}
-            onClick={() => setFilter('all')}
-          >
-            Tous ({devices.length})
+          <button className={`filter-btn ${filter === 'all' ? 'active' : ''}`} onClick={() => setFilter('all')}>
+            Tous ({stateCounts.all})
           </button>
-          <button
-            className={`filter-btn ${filter === 'on' ? 'active' : ''}`}
-            onClick={() => setFilter('on')}
-          >
-            Allumés ({devices.filter(d => d.status === 'on').length})
+          <button className={`filter-btn ${filter === 'online' ? 'active' : ''}`} onClick={() => setFilter('online')}>
+            En ligne ({stateCounts.online})
           </button>
-          <button
-            className={`filter-btn ${filter === 'off' ? 'active' : ''}`}
-            onClick={() => setFilter('off')}
-          >
-            Éteints ({devices.filter(d => d.status === 'off').length})
+          <button className={`filter-btn ${filter === 'offline' ? 'active' : ''}`} onClick={() => setFilter('offline')}>
+            Hors ligne ({stateCounts.offline})
           </button>
-          <button
-            className={`filter-btn ${filter === 'standby' ? 'active' : ''}`}
-            onClick={() => setFilter('standby')}
-          >
-            En veille ({devices.filter(d => d.status === 'standby').length})
+          <button className={`filter-btn ${filter === 'standby' ? 'active' : ''}`} onClick={() => setFilter('standby')}>
+            En veille ({stateCounts.standby})
           </button>
         </div>
-
         <div className="devices-search">
           <input
             type="text"
-            placeholder="Rechercher un appareil..."
+            placeholder="Rechercher par nom, fabricant ou IP..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={e => setSearchTerm(e.target.value)}
             className="search-input"
           />
         </div>
@@ -328,21 +134,32 @@ const Devices: React.FC = () => {
           <div className="no-devices-icon">📟</div>
           <h3>Aucun appareil trouvé</h3>
           <p>
-            {devices.length === 0 
-              ? 'Ajoutez votre premier appareil pour commencer'
+            {dm.devices.length === 0
+              ? 'Lancez un scan réseau pour découvrir vos appareils'
               : 'Aucun appareil ne correspond à vos critères'}
           </p>
         </div>
       ) : (
         <div className="devices-grid">
           {filteredDevices.map(device => (
-            <DeviceCard
+            <ManagedDeviceCard
               key={device.id}
               device={device}
-              onRefresh={refreshDevices}
+              onUpdate={dm.updateDevice}
+              onRemove={dm.removeDevice}
             />
           ))}
         </div>
+      )}
+
+      {currentNaming && (
+        <DeviceNamingDialog
+          device={currentNaming}
+          onConfirm={(name, category) => handleConfirmName(currentNaming, name, category)}
+          onIgnore={handleIgnore}
+          onLater={() => setCurrentNaming(null)}
+          queueCount={namingQueue.length}
+        />
       )}
     </div>
   );
