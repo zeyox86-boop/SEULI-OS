@@ -10,8 +10,8 @@ const About: React.FC = () => {
         </p>
         <div style={{ fontSize: "0.9rem", lineHeight: 2 }}>
           <p>Version : 1.0.0</p>
-          <p>Build : 1</p>
-          <p>Date : 2026-12-31</p>
+          <p>Build : auto</p>
+          <p>Publication : GitHub Releases</p>
         </div>
       </div>
 
