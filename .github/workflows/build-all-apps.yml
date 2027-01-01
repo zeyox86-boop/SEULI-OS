@@ -230,7 +230,7 @@ jobs:
           if-no-files-found: error
 
   # ═══════════════════════════════════════════════════════════
-  # JOB 3 : Build Desktop Frontend
+  # JOB 3 : Build Desktop Frontend (Validation TypeScript + Tests)
   # ═══════════════════════════════════════════════════════════
   build-desktop-frontend:
     name: Build Desktop Frontend
@@ -273,7 +273,6 @@ jobs:
             exit 1
           fi
           
-          JS_SIZE=$(stat -c%s "$DIST_DIR/assets"/*.js 2>/dev/null | head -1)
           echo "✅ Frontend build successful"
           ls -lh "$DIST_DIR/"
 
@@ -294,7 +293,193 @@ jobs:
           if-no-files-found: error
 
   # ═══════════════════════════════════════════════════════════
-  # JOB 4 : Build Android APK
+  # JOB 4 : Build Tauri Windows (EXE natif)
+  # ═══════════════════════════════════════════════════════════
+  build-tauri-windows:
+    name: Build Tauri Windows
+    needs: [detect, build-desktop-frontend]
+    if: needs.detect.outputs.build_desktop == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install npm dependencies
+        working-directory: applications/desktop
+        run: npm ci
+
+      - name: Download frontend build
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-desktop-frontend
+          path: applications/desktop/dist
+
+      - name: Build Tauri application
+        working-directory: applications/desktop
+        run: npx tauri build --verbose
+
+      - name: Verify build outputs
+        run: |
+          $BUNDLE_DIR = "applications/desktop/src-tauri/target/release/bundle"
+          
+          if (Test-Path "$BUNDLE_DIR\nsis\*.exe") {
+            $EXE = Get-ChildItem "$BUNDLE_DIR\nsis\*.exe" | Select-Object -First 1
+            Write-Host "✅ EXE found: $($EXE.Name) ($($EXE.Length) bytes)"
+          } else {
+            Write-Host "❌ No EXE found in $BUNDLE_DIR\nsis\"
+            Get-ChildItem $BUNDLE_DIR -Recurse | Select-Object FullName
+            exit 1
+          }
+
+      - name: Prepare files for upload
+        run: |
+          mkdir -p release-files/
+          VERSION="${{ needs.detect.outputs.version }}"
+          $BUNDLE_DIR = "applications/desktop/src-tauri/target/release/bundle"
+          
+          Copy-Item "$BUNDLE_DIR\nsis\*.exe" "release-files/SEULI-OS-Windows-v${VERSION}.exe"
+          
+          if (Test-Path "$BUNDLE_DIR\msi\*.msi") {
+            Copy-Item "$BUNDLE_DIR\msi\*.msi" "release-files/SEULI-OS-Windows-v${VERSION}.msi"
+          }
+          
+          Write-Host "✅ Windows files prepared"
+          Get-ChildItem release-files/
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: seuli-windows
+          path: release-files/
+          retention-days: 30
+          if-no-files-found: error
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 5 : Build Tauri Linux (AppImage + DEB natif)
+  # ═══════════════════════════════════════════════════════════
+  build-tauri-linux:
+    name: Build Tauri Linux
+    needs: [detect, build-desktop-frontend]
+    if: needs.detect.outputs.build_desktop == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential curl wget file \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libsoup-3.0-dev \
+            javascriptcoregtk-4.1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install npm dependencies
+        working-directory: applications/desktop
+        run: npm ci
+
+      - name: Download frontend build
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-desktop-frontend
+          path: applications/desktop/dist
+
+      - name: Build Tauri application
+        working-directory: applications/desktop
+        run: |
+          set +e
+          npx tauri build --verbose 2>&1 | tee tauri-build.log
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+          
+          if [ $BUILD_EXIT -ne 0 ]; then
+            echo "❌ Tauri build failed"
+            cat tauri-build.log
+            exit $BUILD_EXIT
+          fi
+          echo "✅ Linux build completed"
+
+      - name: Verify build outputs
+        run: |
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          if ls ${BUNDLE_DIR}/appimage/*.AppImage 1>/dev/null 2>&1; then
+            APPIMAGE=$(ls ${BUNDLE_DIR}/appimage/*.AppImage | head -1)
+            SIZE=$(stat -c%s "$APPIMAGE")
+            echo "✅ AppImage: $(basename $APPIMAGE) ($SIZE bytes)"
+          else
+            echo "❌ No AppImage found"
+            ls -la $BUNDLE_DIR/
+            exit 1
+          fi
+          
+          if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
+            DEB=$(ls ${BUNDLE_DIR}/deb/*.deb | head -1)
+            SIZE=$(stat -c%s "$DEB")
+            echo "✅ DEB: $(basename $DEB) ($SIZE bytes)"
+          else
+            echo "⚠️ No DEB found (optional)"
+          fi
+
+      - name: Prepare files for upload
+        run: |
+          mkdir -p release-files/
+          VERSION="${{ needs.detect.outputs.version }}"
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          cp ${BUNDLE_DIR}/appimage/*.AppImage release-files/SEULI-OS-Linux-v${VERSION}.AppImage
+          
+          if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
+            cp ${BUNDLE_DIR}/deb/*.deb release-files/SEULI-OS-Linux-v${VERSION}.deb
+          fi
+          
+          echo "✅ Linux files prepared"
+          ls -lh release-files/
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: seuli-linux
+          path: release-files/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-build-logs-linux
+          path: applications/desktop/tauri-build.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 6 : Build Android APK
   # ═══════════════════════════════════════════════════════════
   build-android:
     name: Build Android APK
@@ -372,16 +557,18 @@ jobs:
           if-no-files-found: error
 
   # ═══════════════════════════════════════════════════════════
-  # JOB 5 : Publish GitHub Release
+  # JOB 7 : Publish GitHub Release
   # ═══════════════════════════════════════════════════════════
   publish-release:
     name: Publish Release
-    needs: [detect, build-iso, build-desktop-frontend, build-android]
+    needs: [detect, build-iso, build-desktop-frontend, build-tauri-windows, build-tauri-linux, build-android]
     if: |
       always() &&
       needs.detect.result == 'success' &&
       (needs.build-iso.result == 'success' || 
-       needs.build-desktop-frontend.result == 'success' || 
+       needs.build-desktop-frontend.result == 'success' ||
+       needs.build-tauri-windows.result == 'success' ||
+       needs.build-tauri-linux.result == 'success' ||
        needs.build-android.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -407,6 +594,20 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: seuli-desktop-frontend
+          path: release-files/
+
+      - name: Download Windows artifact
+        if: needs.build-tauri-windows.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-windows
+          path: release-files/
+
+      - name: Download Linux artifact
+        if: needs.build-tauri-linux.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-linux
           path: release-files/
 
       - name: Download Android artifact
@@ -458,6 +659,8 @@ jobs:
             "components": {
               "iso": $([ "${{ needs.build-iso.result }}" = "success" ] && echo "true" || echo "false"),
               "desktop_frontend": $([ "${{ needs.build-desktop-frontend.result }}" = "success" ] && echo "true" || echo "false"),
+              "windows": $([ "${{ needs.build-tauri-windows.result }}" = "success" ] && echo "true" || echo "false"),
+              "linux": $([ "${{ needs.build-tauri-linux.result }}" = "success" ] && echo "true" || echo "false"),
               "android": $([ "${{ needs.build-android.result }}" = "success" ] && echo "true" || echo "false")
             },
             "github_url": "https://github.com/${{ github.repository }}/releases/tag/$TAG"
@@ -495,10 +698,14 @@ jobs:
           
           [ "${{ needs.build-iso.result }}" = "success" ] && echo "| SEULI OS ISO | ✅ |" >> release-notes.md
           [ "${{ needs.build-desktop-frontend.result }}" = "success" ] && echo "| Desktop Frontend | ✅ |" >> release-notes.md
+          [ "${{ needs.build-tauri-windows.result }}" = "success" ] && echo "| Windows EXE | ✅ |" >> release-notes.md
+          [ "${{ needs.build-tauri-linux.result }}" = "success" ] && echo "| Linux AppImage/DEB | ✅ |" >> release-notes.md
           [ "${{ needs.build-android.result }}" = "success" ] && echo "| Android APK | ✅ |" >> release-notes.md
           
           [ "${{ needs.build-iso.result }}" = "failure" ] && echo "| SEULI OS ISO | ❌ |" >> release-notes.md
           [ "${{ needs.build-desktop-frontend.result }}" = "failure" ] && echo "| Desktop Frontend | ❌ |" >> release-notes.md
+          [ "${{ needs.build-tauri-windows.result }}" = "failure" ] && echo "| Windows EXE | ❌ |" >> release-notes.md
+          [ "${{ needs.build-tauri-linux.result }}" = "failure" ] && echo "| Linux AppImage/DEB | ❌ |" >> release-notes.md
           [ "${{ needs.build-android.result }}" = "failure" ] && echo "| Android APK | ❌ |" >> release-notes.md
           
           echo "" >> release-notes.md
@@ -527,11 +734,11 @@ jobs:
           echo "**URL** : ${URL}" >> $GITHUB_STEP_SUMMARY
 
   # ═══════════════════════════════════════════════════════════
-  # JOB 6 : Build Summary
+  # JOB 8 : Build Summary
   # ═══════════════════════════════════════════════════════════
   build-summary:
     name: Build Summary
-    needs: [detect, build-iso, build-desktop-frontend, build-android, publish-release]
+    needs: [detect, build-iso, build-desktop-frontend, build-tauri-windows, build-tauri-linux, build-android, publish-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -546,7 +753,9 @@ jobs:
           echo "| Détection | ${{ needs.detect.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| ISO | ${{ needs.build-iso.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Desktop Frontend | ${{ needs.build-desktop-frontend.result }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Android | ${{ needs.build-android.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Windows EXE | ${{ needs.build-tauri-windows.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Linux AppImage/DEB | ${{ needs.build-tauri-linux.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Android APK | ${{ needs.build-android.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Publication | ${{ needs.publish-release.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Version** : ${{ needs.detect.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
