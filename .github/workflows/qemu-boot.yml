@@ -62,7 +62,7 @@ jobs:
       - name: Install Unicorn and run boot tests
         run: |
           echo "=== Installing Unicorn ==="
-          pip3 install unicorn
+          pip3 install --break-system-packages unicorn
           
           echo ""
           echo "=== Running tests ==="
