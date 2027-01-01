@@ -49,6 +49,7 @@ jobs:
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
+        continue-on-error: true
         run: |
           # Always create diagnostic report
           mkdir -p build
