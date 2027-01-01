@@ -73,14 +73,17 @@ jobs:
           ls -la
           echo ""
           echo "=== Compiling kernel ==="
-          make clean
-          make
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
+          echo ""
+          echo "=== Make exit code: $MAKE_EXIT ==="
+          echo ""
+          echo "=== Full make output ==="
+          cat /tmp/make_output.txt
           echo ""
           echo "=== Build directory ==="
-          ls -la build/
-          echo ""
-          echo "=== Verifying kernel ==="
-          file build/seuli-kernel.elf
+          ls -la build/ 2>/dev/null || echo "build/ does not exist"
+          exit $MAKE_EXIT
 
       - name: Static kernel checks
         run: |
