@@ -256,20 +256,29 @@ jobs:
       # ── Renommage de l'ISO avec le nom de version ───────────────────────
       - name: Rename ISO with version
         run: |
-          cd ${{ env.BUILD_DIR }}
-          echo "=== Checking for ISO file ==="
-          ls -lh *.iso || echo "No ISO files found"
+          echo "=== Current directory ==="
+          pwd
+          echo ""
+          echo "=== Searching for ISO files ==="
+          find . -name "*.iso" -type f 2>/dev/null || echo "No ISO files found"
+          echo ""
+          echo "=== Build directory contents ==="
+          ls -lh ${{ env.BUILD_DIR }}/ || echo "Build directory not found"
+          echo ""
           
-          if [ ! -f "seuli-os.iso" ]; then
-            echo "ERROR: seuli-os.iso not found in build directory"
-            echo "Available files:"
-            ls -la
+          # Find the ISO file
+          ISO_FILE=$(find . -name "seuli-os.iso" -type f 2>/dev/null | head -1)
+          
+          if [ -z "$ISO_FILE" ]; then
+            echo "ERROR: seuli-os.iso not found anywhere"
             exit 1
           fi
           
+          echo "=== Found ISO at: $ISO_FILE ==="
+          echo ""
           echo "=== Renaming ISO ==="
-          mv seuli-os.iso ${{ steps.version.outputs.iso_name }}.iso
-          ls -lh *.iso
+          mv "$ISO_FILE" "${{ env.BUILD_DIR }}/${{ steps.version.outputs.iso_name }}.iso"
+          ls -lh ${{ env.BUILD_DIR }}/*.iso
 
       # ── Upload des artefacts ────────────────────────────────────────────
       - name: Upload ISO artifact
