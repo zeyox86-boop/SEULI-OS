@@ -41,8 +41,11 @@ jobs:
           pwd
           ls -la
           echo ""
-          echo "=== Starting make ==="
-          make clean && make
+          echo "=== Attempting make ==="
+          make clean 2>&1 || echo "make clean failed"
+          echo ""
+          echo "=== Running make ==="
+          make 2>&1 || { echo "make failed with exit code $?"; exit 1; }
           echo ""
           echo "=== Build directory ==="
           ls -la build/ 2>/dev/null || echo "build/ does not exist"
