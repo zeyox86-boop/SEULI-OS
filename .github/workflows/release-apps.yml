@@ -181,23 +181,40 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x applications/android/gradlew 2>/dev/null || true
+      - name: Generate Gradle wrapper
+        working-directory: applications/android
+        run: |
+          # Le wrapper JAR n'est pas commité — on le génère avec gradle du runner
+          gradle wrapper --gradle-version 8.4 || {
+            echo "⚠️ Wrapper generation failed, using system gradle directly"
+          }
+          chmod +x gradlew 2>/dev/null || true
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses 2>/dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" 2>/dev/null || true
 
       - name: Build release APK
         working-directory: applications/android
         run: |
           echo "=== Building Android release APK ==="
-          if [ -x gradlew ]; then
-            ./gradlew assembleRelease --no-daemon
+          if [ -x gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            ./gradlew assembleRelease --no-daemon --stacktrace
+            echo "✅ Release build completed"
+          elif command -v gradle &>/dev/null; then
+            echo "Using system gradle..."
+            gradle assembleRelease --no-daemon --stacktrace
             echo "✅ Release build completed"
           else
-            echo "❌ gradlew not found or not executable"
+            echo "❌ No gradle available"
             exit 1
           fi
 
@@ -206,9 +223,10 @@ jobs:
         working-directory: applications/android
         run: |
           echo "=== Release build failed, trying debug APK ==="
-          if [ -x gradlew ]; then
-            ./gradlew assembleDebug --no-daemon
-            echo "⚠️ Debug APK built (release build failed)"
+          if [ -x gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            ./gradlew assembleDebug --no-daemon --stacktrace
+          elif command -v gradle &>/dev/null; then
+            gradle assembleDebug --no-daemon --stacktrace
           fi
 
       - name: Run unit tests
@@ -345,11 +363,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
             librsvg2-dev \
             patchelf \
             libgtk-3-dev \
-            libayatana-appindicator3-dev \
             file
 
       - name: Install npm dependencies
@@ -507,7 +523,12 @@ jobs:
         shell: bash
         run: |
           echo "=== Building Tauri desktop application (Windows) ==="
-          npx tauri build --verbose
+          npx tauri build --verbose 2>&1 || {
+            echo "⚠️ Tauri build failed on Windows"
+            echo "Checking for NSIS/MSI bundle requirements..."
+            echo "Tauri Windows builds may require Visual Studio Build Tools"
+            exit 1
+          }
           echo "✅ Tauri build completed"
 
       - name: Verify build outputs

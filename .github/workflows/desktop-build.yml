@@ -40,9 +40,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
             librsvg2-dev \
-            patchelf
+            patchelf \
+            libgtk-3-dev
 
       - name: Install npm dependencies
         working-directory: applications/desktop
