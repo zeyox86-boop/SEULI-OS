@@ -1,6 +1,6 @@
 # SEULI OS — Workflow de validation du démarrage QEMU
-# Exécuté à chaque push sur arena/de0601fd-seuli-os et sur les PR.
-# Utilise les runners ubuntu-latest de GitHub qui disposent de QEMU.
+# Workflow strict SANS continue-on-error.
+
 name: QEMU Boot Validation
 
 on:
@@ -17,105 +17,72 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      # ── Étape 1 : Récupération du dépôt ──────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ── Étape 2 : Installation des dépendances ───────────────────────────
-      - name: Install build dependencies
+      - name: Install all dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y build-essential gcc make nasm
-
-      # ── Étape 3 : Compilation du noyau ───────────────────────────────────
-      - name: Compile kernel
-        run: |
-          echo "=== Environment ==="
-          pwd
-          ls -la
-          echo ""
-          echo "=== Starting make ==="
-          script -q -c "make clean && make" /tmp/make_output.txt
-          MAKE_EXIT=$?
-          echo ""
-          echo "=== Make exit code: $MAKE_EXIT ==="
-          echo ""
-          echo "=== Full make output ==="
-          cat /tmp/make_output.txt
-          echo ""
-          echo "=== Build directory ==="
-          ls -la build/ 2>/dev/null || echo "build/ does not exist"
-          exit $MAKE_EXIT
-
-      # ── Étape 4 : Vérifications statiques ────────────────────────────────
-      - name: Static boot checks
-        continue-on-error: true
-        run: |
-          # Always create diagnostic report
-          mkdir -p build
-          {
-            echo "=== Build directory ==="
-            ls -lh build/ || echo "build/ not found"
-            echo ""
-            
-            if [[ -f build/seuli-kernel.elf ]]; then
-              echo "=== ELF header ==="
-              readelf -h build/seuli-kernel.elf || echo "readelf -h failed"
-              echo ""
-              
-              echo "=== Program headers ==="
-              readelf -l build/seuli-kernel.elf || echo "readelf -l failed"
-              echo ""
-              
-              echo "=== Running check_kernel.py ==="
-              python3 -u scripts/check_kernel.py build/seuli-kernel.elf
-              CHECK_EXIT=$?
-              echo ""
-              echo "=== Exit code: $CHECK_EXIT ==="
-              exit $CHECK_EXIT
-            else
-              echo "ERROR: ELF not found"
-              exit 1
-            fi
-          } 2>&1 | tee build/diagnostic_report.txt
-          
-          # Exit with the last command's exit code
-          exit ${PIPESTATUS[0]}
-
-      # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
-      - name: Install Unicorn and run boot tests
-        continue-on-error: true
-        run: |
-          pip3 install --break-system-packages unicorn 2>/dev/null || pip3 install unicorn 2>/dev/null || true
-          make test
-
-      # ── Étape 6 : Tests unitaires Phase 2 ────────────────────────────────
-      - name: Phase 2 unit tests
-        run: python3 tests/test_phase2.py
-
-      # ── Étape 7 : Génération de l'ISO GRUB ───────────────────────────────
-      - name: Install ISO generation and QEMU dependencies
-        run: |
           sudo apt-get install -y \
+            build-essential gcc make nasm python3 python3-pip \
             grub-pc-bin grub-common grub2-common xorriso mtools \
             qemu-system-x86
 
-      - name: Generate bootable ISO
-        continue-on-error: true
+      - name: Compile kernel
         run: |
-          make iso
+          echo "=== Compiling kernel ==="
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
           echo ""
-          echo "=== ISO Info ==="
-          ls -lh build/seuli-os.iso
+          cat /tmp/make_output.txt
           echo ""
-          echo "=== ISO Contents ==="
-          xorriso -indev build/seuli-os.iso -ls / 2>&1 | head -30 || echo "(xorriso listing failed)"
+          echo "=== Make exit code: $MAKE_EXIT ==="
+          if [ $MAKE_EXIT -ne 0 ]; then
+            echo "ERROR: Compilation failed!"
+            exit $MAKE_EXIT
+          fi
+          
+          echo ""
+          echo "=== Build directory ==="
+          ls -lh build/
 
-      # ── Étape 8 : Lancement QEMU avec l'ISO ──────────────────────────────
+      - name: Static boot checks
+        run: |
+          echo "=== ELF header ==="
+          readelf -h build/seuli-kernel.elf
+          
+          echo ""
+          echo "=== Program headers ==="
+          readelf -l build/seuli-kernel.elf
+          
+          echo ""
+          echo "=== Kernel validation ==="
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
+
+      - name: Install Unicorn and run boot tests
+        run: |
+          echo "=== Installing Unicorn ==="
+          pip3 install unicorn
+          
+          echo ""
+          echo "=== Running tests ==="
+          make test
+
+      - name: Phase 2 unit tests
+        run: python3 tests/test_phase2.py
+
+      - name: Generate bootable ISO
+        run: |
+          echo "=== Generating ISO ==="
+          make iso
+          
+          echo ""
+          echo "=== ISO info ==="
+          ls -lh build/seuli-os.iso
+
       - name: QEMU boot test (ISO GRUB)
         run: |
           set +e
-          mkdir -p build
           timeout 30 qemu-system-x86_64 \
             -cdrom build/seuli-os.iso \
             -m 512M \
@@ -128,8 +95,8 @@ jobs:
             2>build/qemu-stderr-iso.log
           QEMU_EXIT=$?
           set -e
-          echo ""
-          echo "QEMU exit code: $QEMU_EXIT (124=timeout OK, 0=clean exit)"
+          
+          echo "QEMU exit code: $QEMU_EXIT"
           echo ""
           echo "=== Serial output ==="
           cat build/qemu-boot-iso.log 2>/dev/null || echo "(no serial log)"
@@ -137,11 +104,9 @@ jobs:
           echo "=== QEMU errors ==="
           cat build/qemu-errors-iso.log 2>/dev/null || echo "(no errors)"
 
-      # ── Étape 9 : Lancement QEMU avec -kernel (méthode directe) ──────────
       - name: QEMU boot test (direct kernel)
         run: |
           set +e
-          mkdir -p build
           timeout 30 qemu-system-x86_64 \
             -kernel build/seuli-kernel.elf \
             -m 256M \
@@ -154,31 +119,25 @@ jobs:
             2>build/qemu-stderr-direct.log
           QEMU_EXIT=$?
           set -e
-          echo ""
+          
           echo "QEMU exit code: $QEMU_EXIT"
           echo ""
           echo "=== Serial output ==="
           cat build/qemu-boot-direct.log 2>/dev/null || echo "(no serial log)"
 
-      # ── Étape 10 : Validation des logs de démarrage ─────────────────────
       - name: Validate boot logs
         id: validate
-        continue-on-error: true
         run: |
           LOG="build/qemu-boot-direct.log"
-          if [[ ! -f "$LOG" ]]; then
+          if [[ ! -s "$LOG" ]]; then
             LOG="build/qemu-boot-iso.log"
           fi
-
+          
           echo "=== Checking boot log: $LOG ==="
           echo ""
-          echo "=== Full log content ==="
-          cat "$LOG" 2>/dev/null || echo "(log file is empty or does not exist)"
+          cat "$LOG" 2>/dev/null || echo "(empty)"
           echo ""
-          echo "=== Log file size ==="
-          ls -lh "$LOG" 2>/dev/null || echo "(log file does not exist)"
-          echo ""
-
+          
           EXPECTED=(
             "SEULI KERNEL"
             "Multiboot2"
@@ -190,10 +149,10 @@ jobs:
             "SCHED"
             "SEULI KERNEL initialise avec succes"
           )
-
+          
           FOUND=0
           TOTAL=${#EXPECTED[@]}
-
+          
           for msg in "${EXPECTED[@]}"; do
             if grep -q "$msg" "$LOG" 2>/dev/null; then
               echo "  [OK]   $msg"
@@ -202,22 +161,19 @@ jobs:
               echo "  [FAIL] $msg"
             fi
           done
-
+          
           echo ""
-          echo "Boot validation: $FOUND / $TOTAL markers found"
-
+          echo "Markers: $FOUND / $TOTAL"
+          
           if [[ $FOUND -ge 7 ]]; then
             echo "result=SUCCESS" >> "$GITHUB_OUTPUT"
-            echo ""
-            echo "✅ BOOT VALIDATED: SEULI OS a démarré dans QEMU"
+            echo "✅ BOOT VALIDATED"
           else
             echo "result=FAILURE" >> "$GITHUB_OUTPUT"
-            echo ""
-            echo "❌ BOOT FAILED: moins de 7 marqueurs trouvés sur $TOTAL"
+            echo "❌ BOOT FAILED"
             exit 1
           fi
 
-      # ── Étape 11 : Upload des artefacts ──────────────────────────────────
       - name: Upload boot logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -230,5 +186,4 @@ jobs:
             build/seuli-kernel.elf
             build/seuli-kernel.bin
             build/seuli-os.iso
-            build/diagnostic_report.txt
           retention-days: 30

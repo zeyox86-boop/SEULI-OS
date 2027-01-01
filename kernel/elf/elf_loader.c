@@ -5,6 +5,7 @@
 #include "vfs.h"
 #include "vmm.h"
 #include "pmm.h"
+#include "heap.h"
 #include "console.h"
 #include "lib.h"
 

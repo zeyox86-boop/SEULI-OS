@@ -3,7 +3,9 @@
 # Dépendances : grub-mkrescue (grub-common + grub-pc-bin), xorriso, mtools
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")" && pwd)"
+# Le script est dans tools/, mais les chemins doivent être relatifs à la racine du projet
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD="${ROOT}/build"
 ISO_DIR="${ROOT}/iso"
 ISO_OUT="${BUILD}/seuli-os.iso"
