@@ -462,22 +462,31 @@ jobs:
 
       - name: Extract frontend build
         run: |
-          pwd
-          echo "=== release-files contents ==="
-          ls -la ../release-files/
-          mkdir -p dist
-          ARCHIVE=$(find "$(pwd)/../release-files" -name "*.tar.gz" -type f | head -1)
+          echo "=== Checking download directory ==="
+          ls -la release-files/
+          
+          ARCHIVE=$(find release-files -name "*.tar.gz" -type f | head -1)
           echo "Archive found: $ARCHIVE"
+          
           if [ -z "$ARCHIVE" ]; then
-            echo "❌ No tar.gz found"
+            echo "❌ No tar.gz found in release-files/"
             exit 1
           fi
-          echo "=== Extracting ==="
+          
+          echo "=== Extracting frontend ==="
+          mkdir -p dist
           tar -xzf "$ARCHIVE" -C dist
+          
           echo "✅ Frontend extracted:"
           ls -la dist/
-          echo "=== dist/index.html check ==="
-          test -f dist/index.html && echo "✅ index.html found" || echo "❌ index.html MISSING"
+          
+          echo "=== Verifying index.html ==="
+          if [ -f dist/index.html ]; then
+            echo "✅ index.html found"
+          else
+            echo "❌ index.html MISSING"
+            exit 1
+          fi
 
       - name: Build Tauri application
         working-directory: applications/desktop
