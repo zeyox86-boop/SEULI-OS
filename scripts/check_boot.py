@@ -15,7 +15,7 @@ from pathlib import Path
 
 ELF = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("build/seuli-kernel.elf")
 
-MB2_MAGIC = 0xE85250D9
+MB2_MAGIC = 0xE85250D6
 MB2_MAX_OFFSET = 32768  # 32 KiB
 
 def fail(msg):

@@ -3,7 +3,7 @@
 import struct
 import sys
 
-MB2_MAGIC = 0xE85250D9
+MB2_MAGIC = 0xE85250D6
 MB2_BOOT_MAGIC = 0x36D76289
 
 

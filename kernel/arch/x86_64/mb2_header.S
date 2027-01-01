@@ -2,7 +2,7 @@
  * Format conforme à la spécification GNU Multiboot 2.0 (section 3.1).
  */
 /* Constantes extraites de la spec Multiboot 2.0 (éviter d'inclure un header C en asm). */
-.set MULTIBOOT2_HEADER_MAGIC, 0xe85250d9
+.set MULTIBOOT2_HEADER_MAGIC, 0xe85250d6
 .set MULTIBOOT2_TAG_TYPE_END, 0
 
 .section .mb2_header, "a", @progbits
