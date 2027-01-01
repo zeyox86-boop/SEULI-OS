@@ -14,6 +14,7 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     host: '0.0.0.0',
+    allowedHosts: ['1420-ih9iba430cnb2ykquhq4v.e2b.app'],
   },
   envPrefix: ["VITE_", "TAURI_"],
   build: {
