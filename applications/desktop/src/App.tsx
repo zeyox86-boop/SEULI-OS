@@ -12,6 +12,10 @@ type Page = "dashboard" | "downloads" | "vms" | "settings" | "about";
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
 
+  const handleNavigate = (page: "dashboard" | "downloads" | "vms" | "settings" | "about") => {
+    setCurrentPage(page);
+  };
+
   const renderPage = () => {
     switch (currentPage) {
       case "dashboard":
@@ -31,7 +35,7 @@ function App() {
 
   return (
     <div className="app-container">
-      <Sidebar currentPage={currentPage} onNavigate={setCurrentPage} />
+      <Sidebar currentPage={currentPage} onNavigate={handleNavigate} />
       <div className="main-content">
         <Header title={currentPage} />
         <div className="page-content">{renderPage()}</div>

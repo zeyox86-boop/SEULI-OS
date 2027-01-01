@@ -2,7 +2,7 @@ import React from "react";
 
 interface SidebarProps {
   currentPage: string;
-  onNavigate: (page: string) => void;
+  onNavigate: (page: "dashboard" | "downloads" | "vms" | "settings" | "about") => void;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ currentPage, onNavigate }) => {
@@ -25,7 +25,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentPage, onNavigate }) => {
           <button
             key={item.id}
             className={`nav-item ${currentPage === item.id ? "active" : ""}`}
-            onClick={() => onNavigate(item.id)}
+            onClick={() => onNavigate(item.id as "dashboard" | "downloads" | "vms" | "settings" | "about")}
           >
             <span>{item.icon}</span>
             <span>{item.label}</span>
