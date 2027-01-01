@@ -101,18 +101,19 @@ fn get_subnet(ip: &str) -> String {
 
 #[tauri::command]
 pub fn ping_host(ip: String, timeout_ms: u64) -> Result<bool, String> {
-    let (cmd, args) = if cfg!(target_os = "windows") {
-        ("ping", vec!["-n", "1", "-w", &timeout_ms.to_string(), &ip])
+    let timeout_str = timeout_ms.to_string();
+    let result = if cfg!(target_os = "windows") {
+        Command::new("ping")
+            .args(["-n", "1", "-w", &timeout_str, &ip])
+            .output()
     } else {
-        ("ping", vec!["-c", "1", "-W", &timeout_ms.to_string(), &ip])
+        Command::new("ping")
+            .args(["-c", "1", "-W", &timeout_str, &ip])
+            .output()
     };
 
-    let result = Command::new(cmd)
-        .args(&args)
-        .output()
-        .map_err(|e| format!("Ping failed: {}", e))?;
-
-    Ok(result.status.success())
+    let output = result.map_err(|e| format!("Ping failed: {}", e))?;
+    Ok(output.status.success())
 }
 
 #[tauri::command]
