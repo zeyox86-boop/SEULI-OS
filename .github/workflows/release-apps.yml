@@ -334,7 +334,15 @@ jobs:
             patchelf
           
           echo "✅ System dependencies installed"
-          dpkg -l | grep -E "(webkit|gtk|indicator)" || true
+          echo ""
+          echo "=== Verifying installed libraries ==="
+          dpkg -l | grep -E "(webkit|gtk|indicator)" || echo "No matching packages found"
+          echo ""
+          echo "=== Checking for webkit2gtk ==="
+          pkg-config --modversion webkit2gtk-4.1 || echo "webkit2gtk-4.1 not found via pkg-config"
+          echo ""
+          echo "=== Checking for gtk3 ==="
+          pkg-config --modversion gtk+-3.0 || echo "gtk+-3.0 not found via pkg-config"
 
       - name: Install npm dependencies
         working-directory: applications/desktop
@@ -368,17 +376,24 @@ jobs:
           echo "Cargo.toml contents:"
           cat Cargo.toml
           echo ""
+          echo "Listing files in src-tauri:"
+          ls -la
+          echo ""
           echo "Running cargo check..."
           echo ""
           
+          # Capturer tous les outputs dans un fichier
           set +e
-          cargo check --verbose 2>&1
-          CHECK_EXIT=$?
+          cargo check --verbose 2>&1 | tee cargo-check-output.log
+          CHECK_EXIT=${PIPESTATUS[0]}
           set -e
           
           if [ $CHECK_EXIT -ne 0 ]; then
             echo ""
             echo "❌ Rust compilation check failed (exit $CHECK_EXIT)"
+            echo ""
+            echo "=== Last 50 lines of cargo check output ==="
+            tail -50 cargo-check-output.log
             exit $CHECK_EXIT
           fi
           
@@ -505,6 +520,7 @@ jobs:
         with:
           name: tauri-build-logs-linux
           path: |
+            applications/desktop/src-tauri/cargo-check-output.log
             applications/desktop/tauri-build.log
             applications/desktop/src-tauri/target/release/build/*/output
             applications/desktop/src-tauri/target/release/build/*/stderr
@@ -721,7 +737,15 @@ jobs:
           fetch-depth: 0
 
       - name: Download all release artifacts
-        run: mkdir -p release-files/
+        run: |
+          echo "=== Debug: Checking job outputs ==="
+          echo "Android APK built: ${{ needs.android.outputs.apk_built }}"
+          echo "Linux AppImage built: ${{ needs.desktop-linux.outputs.appimage_built }}"
+          echo "Linux DEB built: ${{ needs.desktop-linux.outputs.deb_built }}"
+          echo "Windows EXE built: ${{ needs.desktop-windows.outputs.exe_built }}"
+          echo "Windows MSI built: ${{ needs.desktop-windows.outputs.msi_built }}"
+          echo ""
+          mkdir -p release-files/
 
       - name: Download Android artifact
         if: needs.android.outputs.apk_built == 'true'
@@ -747,6 +771,20 @@ jobs:
       - name: Final verification
         run: |
           echo "=== Final verification ==="
+          echo "Current directory: $(pwd)"
+          echo ""
+          echo "Contents of release-files/ directory:"
+          if [ -d "release-files" ]; then
+            ls -lah release-files/
+            echo ""
+            echo "File count in release-files/:"
+            find release-files/ -type f | wc -l
+          else
+            echo "❌ release-files/ directory does not exist"
+            exit 1
+          fi
+          echo ""
+          
           FILE_COUNT=0
           
           for f in release-files/*; do
@@ -765,6 +803,7 @@ jobs:
           echo ""
           echo "Valid files: $FILE_COUNT"
           [ "$FILE_COUNT" -eq 0 ] && echo "❌ No files to release" && exit 1
+          echo "✅ $FILE_COUNT valid files ready for release"
 
       - name: Generate SHA-256 sums
         run: |
