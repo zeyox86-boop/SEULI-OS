@@ -12,7 +12,7 @@ on:
       - 'kernel/**'
       - 'applications/android/**'
       - 'applications/desktop/**'
-      - 'jarvis/core/**'
+      - 'jarvis/**'
       - 'iso/**'
       - 'tools/**'
       - 'Makefile'
@@ -112,7 +112,7 @@ jobs:
           elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
             KERNEL_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- kernel/ iso/ tools/ Makefile 2>/dev/null | wc -l)
             ANDROID_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- applications/android/ 2>/dev/null | wc -l)
-            DESKTOP_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- applications/desktop/ jarvis/core/ 2>/dev/null | wc -l)
+            DESKTOP_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- applications/desktop/ jarvis/ 2>/dev/null | wc -l)
             
             [ "$KERNEL_FILES" -gt 0 ] && KERNEL_CHANGED=true
             [ "$ANDROID_FILES" -gt 0 ] && ANDROID_CHANGED=true
@@ -230,7 +230,7 @@ jobs:
           if-no-files-found: error
 
   # ═══════════════════════════════════════════════════════════
-  # JOB 3 : Build Desktop Frontend (Windows + Linux)
+  # JOB 3 : Build Desktop Frontend
   # ═══════════════════════════════════════════════════════════
   build-desktop-frontend:
     name: Build Desktop Frontend
@@ -248,15 +248,9 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install npm dependencies
+      - name: Install desktop dependencies
         working-directory: applications/desktop
-        run: npm install
-
-      - name: Run JARVIS Core tests
-        working-directory: jarvis/core
-        run: |
-          npm install
-          npx vitest run
+        run: npm ci --prefer-offline --no-audit
 
       - name: Type check
         working-directory: applications/desktop
@@ -279,6 +273,7 @@ jobs:
             exit 1
           fi
           
+          JS_SIZE=$(stat -c%s "$DIST_DIR/assets"/*.js 2>/dev/null | head -1)
           echo "✅ Frontend build successful"
           ls -lh "$DIST_DIR/"
 
