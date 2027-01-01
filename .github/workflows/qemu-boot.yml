@@ -49,7 +49,6 @@ jobs:
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
-        continue-on-error: true
         run: |
           # Always create diagnostic report
           mkdir -p build
@@ -84,7 +83,6 @@ jobs:
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
-        continue-on-error: true
         run: |
           pip3 install --break-system-packages unicorn 2>/dev/null || pip3 install unicorn 2>/dev/null || true
           make test
@@ -94,12 +92,13 @@ jobs:
         run: python3 tests/test_phase2.py
 
       # ── Étape 7 : Génération de l'ISO GRUB ───────────────────────────────
-      - name: Install ISO generation dependencies
+      - name: Install ISO generation and QEMU dependencies
         run: |
-          sudo apt-get install -y grub-pc-bin grub-common grub2-common xorriso mtools
+          sudo apt-get install -y \
+            grub-pc-bin grub-common grub2-common xorriso mtools \
+            qemu-system-x86
 
       - name: Generate bootable ISO
-        continue-on-error: true
         run: |
           make iso
           echo ""
