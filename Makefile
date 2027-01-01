@@ -17,7 +17,7 @@ S_SOURCES := $(shell find kernel -name '*.S' | sort)
 OBJECTS   := $(patsubst %.c,$(BUILD)/%.o,$(C_SOURCES)) \
              $(patsubst %.S,$(BUILD)/%.o,$(S_SOURCES))
 
-.PHONY: all clean test boot-test iso run
+.PHONY: all clean check test boot-test iso run
 
 all: $(BUILD)/seuli-kernel.elf $(BUILD)/seuli-kernel.bin
 
@@ -38,6 +38,17 @@ $(BUILD)/seuli-kernel.bin: $(BUILD)/seuli-kernel.elf
 
 clean:
 	rm -rf $(BUILD)
+
+check: all
+	@echo "=== SEULI OS — Tests de validation (CI) ==="
+	@echo ""
+	@echo "--- Phase 1 : vérifications statiques ---"
+	$(PYTHON) scripts/check_kernel.py $(BUILD)/seuli-kernel.elf
+	@echo ""
+	@echo "--- Phase 2 : tests unitaires ---"
+	$(PYTHON) tests/test_phase2.py
+	@echo ""
+	@echo "=== Tous les tests de validation sont passés ==="
 
 test: all
 	$(PYTHON) scripts/test_boot.py

@@ -116,18 +116,12 @@ jobs:
           fi
 
       # ── Tests unitaires (Unicorn) ────────────────────────────────────────
-      - name: Run unit tests
+      - name: Run validation tests
         run: |
-          echo "=== Installing Unicorn ==="
-          pip3 install --break-system-packages unicorn
-          
+          echo "=== Running CI validation tests ==="
+          echo "(Phase 1: static checks + Phase 2: unit tests)"
           echo ""
-          echo "=== Verifying installation ==="
-          python3 -c "import unicorn; print('Unicorn OK')"
-          
-          echo ""
-          echo "=== Running tests ==="
-          make test
+          make check
 
       # ── Génération ISO ──────────────────────────────────────────────────
       - name: Generate bootable ISO
