@@ -45,24 +45,29 @@ jobs:
           fi
           
           # Create diagnostic report
-          {
-            echo "=== ELF header ==="
-            readelf -h build/seuli-kernel.elf
-            echo ""
-            echo "=== Program headers ==="
-            readelf -l build/seuli-kernel.elf
-            echo ""
-            echo "=== Section headers ==="
-            readelf -S build/seuli-kernel.elf
-            echo ""
-            echo "=== Running check_kernel.py ==="
-            python3 -u scripts/check_kernel.py build/seuli-kernel.elf
-            echo ""
-            echo "=== Exit code: $? ==="
-          } | tee build/diagnostic_report.txt
+          echo "=== ELF header ===" > build/diagnostic_report.txt
+          readelf -h build/seuli-kernel.elf >> build/diagnostic_report.txt
+          echo "" >> build/diagnostic_report.txt
+          
+          echo "=== Program headers ===" >> build/diagnostic_report.txt
+          readelf -l build/seuli-kernel.elf >> build/diagnostic_report.txt
+          echo "" >> build/diagnostic_report.txt
+          
+          echo "=== Section headers ===" >> build/diagnostic_report.txt
+          readelf -S build/seuli-kernel.elf >> build/diagnostic_report.txt
+          echo "" >> build/diagnostic_report.txt
+          
+          echo "=== Running check_kernel.py ===" >> build/diagnostic_report.txt
+          python3 -u scripts/check_kernel.py build/seuli-kernel.elf >> build/diagnostic_report.txt 2>&1
+          CHECK_EXIT=$?
+          echo "" >> build/diagnostic_report.txt
+          echo "=== Exit code: $CHECK_EXIT ===" >> build/diagnostic_report.txt
+          
+          # Display the report
+          cat build/diagnostic_report.txt
           
           # Exit with check_kernel.py exit code
-          exit ${PIPESTATUS[1]}
+          exit $CHECK_EXIT
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
