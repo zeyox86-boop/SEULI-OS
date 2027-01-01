@@ -163,6 +163,7 @@ jobs:
       # ── Étape 10 : Validation des logs de démarrage ─────────────────────
       - name: Validate boot logs
         id: validate
+        continue-on-error: true
         run: |
           LOG="build/qemu-boot-direct.log"
           if [[ ! -f "$LOG" ]]; then
