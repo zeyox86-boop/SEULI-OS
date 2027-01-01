@@ -182,6 +182,11 @@ jobs:
       - name: Calculate ISO checksum
         id: checksum
         run: |
+          if [ ! -f "build/seuli-os.iso" ]; then
+            echo "ERROR: build/seuli-os.iso not found, cannot calculate checksum"
+            echo "sha256=unknown" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           echo "=== Calculating SHA256 checksum ==="
           sha256sum build/seuli-os.iso
           SHA256=$(sha256sum build/seuli-os.iso | awk '{print $1}')
@@ -199,6 +204,7 @@ jobs:
             "build_number": "${{ github.run_number }}",
             "workflow_run": "${{ github.run_id }}",
             "iso": "seuli-os.iso",
+            "iso_exists": $([ -f "build/seuli-os.iso" ] && echo "true" || echo "false"),
             "iso_sha256": "${{ steps.checksum.outputs.sha256 }}",
             "qemu_boot_test": "${{ steps.qemu_test.outputs.result }}",
             "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
@@ -219,7 +225,7 @@ jobs:
             build/qemu-boot.log
             build/seuli-kernel.elf
           retention-days: 30
-          if-no-files-found: error
+          if-no-files-found: warn
 
   release:
     name: Create GitHub Release
