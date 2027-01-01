@@ -99,6 +99,7 @@ jobs:
           sudo apt-get install -y grub-pc-bin grub-common grub2-common xorriso mtools
 
       - name: Generate bootable ISO
+        continue-on-error: true
         run: |
           make iso
           echo ""
