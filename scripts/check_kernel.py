@@ -8,27 +8,23 @@ MB2_BOOT_MAGIC = 0x36D76289
 
 
 def main(path: str) -> int:
-    print(f"[DEBUG] Checking file: {path}", flush=True)
     try:
         data = open(path, "rb").read()
-        print(f"[DEBUG] File size: {len(data)} bytes", flush=True)
     except Exception as e:
         print(f"ERREUR: Cannot read file: {e}", file=sys.stderr)
         return 1
     
     if data[:4] != b"\x7fELF":
-        print(f"ERREUR: pas un ELF (magic: {data[:4].hex()})", file=sys.stderr)
+        print("ERREUR: pas un ELF", file=sys.stderr)
         return 1
-    print(f"[DEBUG] ELF magic OK", flush=True)
     
     if data[4] != 2 or data[5] != 1:  # ELF64 little-endian
-        print(f"ERREUR: ELF64 little-endian attendu (class={data[4]}, data={data[5]})", file=sys.stderr)
+        print("ERREUR: ELF64 little-endian attendu", file=sys.stderr)
         return 1
-    print(f"[DEBUG] ELF64 OK", flush=True)
+    
     e_entry, = struct.unpack_from("<Q", data, 0x18)
     e_phoff, = struct.unpack_from("<Q", data, 0x20)
     e_phentsize, e_phnum = struct.unpack_from("<HH", data, 0x36)
-    print(f"[DEBUG] Entry: 0x{e_entry:x}, phoff: 0x{e_phoff:x}, phnum: {e_phnum}", flush=True)
 
     # Recherche du header Multiboot2 dans les 32 premiers KiB.
     found = None
@@ -36,7 +32,6 @@ def main(path: str) -> int:
         if struct.unpack_from("<I", data, off)[0] == MB2_MAGIC:
             total = struct.unpack_from("<I", data, off + 8)[0]
             checksum = struct.unpack_from("<I", data, off + 12)[0]
-            print(f"[DEBUG] Found MB2 magic at offset 0x{off:x}, total={total}, checksum={checksum:#010x}", flush=True)
             if (MB2_MAGIC + 0 + total + checksum) & 0xFFFFFFFF == 0:
                 found = off
                 break
