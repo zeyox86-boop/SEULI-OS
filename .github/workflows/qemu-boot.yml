@@ -26,6 +26,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y build-essential gcc make nasm
+          echo "=== Verifying tools ==="
+          which gcc || echo "gcc not found"
+          which make || echo "make not found"
+          which nasm || echo "nasm not found"
+          gcc --version | head -1
+          make --version | head -1
+          nasm --version
 
       # ── Étape 3 : Compilation du noyau ───────────────────────────────────
       - name: Compile kernel
