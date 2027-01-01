@@ -358,6 +358,23 @@ jobs:
           echo "✅ Frontend built"
           ls -lh dist/
 
+      - name: Check Rust compilation
+        working-directory: applications/desktop/src-tauri
+        run: |
+          echo "=== Checking Rust compilation ==="
+          cargo check --verbose 2>&1 | tee cargo-check.log
+          CHECK_EXIT=${PIPESTATUS[0]}
+          
+          if [ $CHECK_EXIT -ne 0 ]; then
+            echo ""
+            echo "❌ Rust compilation check failed"
+            echo "=== Last 50 lines ==="
+            tail -50 cargo-check.log
+            exit $CHECK_EXIT
+          fi
+          
+          echo "✅ Rust compilation check passed"
+
       - name: Build Tauri application
         working-directory: applications/desktop
         run: |
@@ -532,6 +549,24 @@ jobs:
           echo "=== Building frontend ==="
           npm run build
           echo "✅ Frontend built"
+
+      - name: Check Rust compilation
+        working-directory: applications/desktop/src-tauri
+        shell: bash
+        run: |
+          echo "=== Checking Rust compilation ==="
+          cargo check --verbose 2>&1 | tee cargo-check.log
+          CHECK_EXIT=${PIPESTATUS[0]}
+          
+          if [ $CHECK_EXIT -ne 0 ]; then
+            echo ""
+            echo "❌ Rust compilation check failed"
+            echo "=== Last 50 lines ==="
+            tail -50 cargo-check.log
+            exit $CHECK_EXIT
+          fi
+          
+          echo "✅ Rust compilation check passed"
 
       - name: Build Tauri application (Windows)
         working-directory: applications/desktop

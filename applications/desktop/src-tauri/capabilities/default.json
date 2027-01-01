@@ -1,0 +1,8 @@
+{
+  "identifier": "default",
+  "description": "Default permissions for SEULI OS Companion",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
