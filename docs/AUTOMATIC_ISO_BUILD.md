@@ -65,8 +65,8 @@ Le workflow se déclenche automatiquement lors de:
 2. Cliquez sur le workflow **"SEULI OS - Automatic ISO Build"**
 3. Sélectionnez la dernière exécution réussie (check vert ✓)
 4. Dans la section **"Artifacts"**, téléchargez l'ISO correspondant à votre besoin:
-   - `SEULI-OS-<commit-hash>`: Build de développement
-   - `SEULI-OS-v1.0.0-build-123`: Build de release
+   - `seuli-os-ISO-<commit-hash>`: Build de développement
+   - `seuli-os-ISO-v1.0.0`: Build de release
 
 ### Méthode 2: Via les Releases GitHub (recommandé pour les versions stables)
 
@@ -91,23 +91,22 @@ Le fichier `LATEST-ISO.json` à la racine du dépôt contient les informations s
 
 ## 🔢 Convention de nommage
 
-### Builds de développement
-Format: `SEULI-OS-<hash-commit>.iso`
+### Artefacts GitHub Actions
+Format: `seuli-os-ISO-<hash-commit>`
 
-Exemple: `SEULI-OS-609023d.iso`
+Exemple: `seuli-os-ISO-c9e9a97`
 
 - Basé sur les 7 premiers caractères du hash du commit
 - Identifie précisément la version du code source
 - Rétention: 30 jours
+- Contient: `seuli-os.iso`, `build-info.json`, `qemu-boot.log`, `seuli-kernel.elf`
 
-### Builds de release
-Format: `SEULI-OS-v<version>-build-<numero>.iso`
+### Fichier ISO
+Nom du fichier ISO: `seuli-os.iso`
 
-Exemple: `SEULI-OS-v1.0.0-build-123.iso`
-
-- Version sémantique (v1.0.0, v1.1.0, etc.)
-- Numéro de build GitHub Actions
-- Disponible indéfiniment dans les Releases
+- Nom constant pour faciliter l'automatisation
+- Le hash du commit est dans le nom de l'artefact, pas du fichier
+- Format ISO 9660 bootable
 
 ## 🧪 Tests automatisés
 
