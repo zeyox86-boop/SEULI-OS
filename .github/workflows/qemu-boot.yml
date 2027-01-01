@@ -45,6 +45,14 @@ jobs:
           echo ""
           echo "=== Build directory ==="
           ls -la build/ 2>/dev/null || echo "build/ does not exist"
+          echo ""
+          echo "=== Checking if ELF was created ==="
+          if [ ! -f build/seuli-kernel.elf ]; then
+            echo "ERROR: build/seuli-kernel.elf was not created"
+            exit 1
+          fi
+          echo "SUCCESS: ELF file exists"
+          ls -lh build/seuli-kernel.elf
           exit $MAKE_EXIT
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
