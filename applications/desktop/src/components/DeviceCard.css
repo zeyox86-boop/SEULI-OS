@@ -1,0 +1,294 @@
+.device-card {
+  background: rgba(0, 20, 40, 0.6);
+  border: 1px solid rgba(0, 255, 255, 0.2);
+  border-radius: 12px;
+  padding: 20px;
+  transition: all 0.3s ease;
+  backdrop-filter: blur(10px);
+  position: relative;
+}
+
+.device-card:hover {
+  border-color: rgba(0, 255, 255, 0.5);
+  box-shadow: 0 4px 20px rgba(0, 255, 255, 0.2);
+  transform: translateY(-2px);
+}
+
+.device-card.status-on {
+  border-color: rgba(0, 255, 150, 0.3);
+  background: rgba(0, 255, 150, 0.05);
+}
+
+.device-card.status-off {
+  border-color: rgba(100, 100, 100, 0.3);
+  background: rgba(20, 20, 20, 0.6);
+}
+
+.device-card.status-standby {
+  border-color: rgba(255, 200, 0, 0.3);
+  background: rgba(255, 200, 0, 0.05);
+}
+
+.device-card.status-error,
+.device-card.status-unreachable {
+  border-color: rgba(255, 50, 50, 0.3);
+  background: rgba(255, 50, 50, 0.05);
+}
+
+.device-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.device-icon {
+  font-size: 2.5rem;
+  filter: drop-shadow(0 0 8px rgba(0, 255, 255, 0.5));
+}
+
+.device-info {
+  flex: 1;
+}
+
+.device-name {
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+.device-meta {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.device-status {
+  font-size: 0.85rem;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-weight: 500;
+}
+
+.device-status.status-on {
+  background: rgba(0, 255, 150, 0.2);
+  color: #00ff96;
+}
+
+.device-status.status-off {
+  background: rgba(100, 100, 100, 0.3);
+  color: #888888;
+}
+
+.device-status.status-standby {
+  background: rgba(255, 200, 0, 0.2);
+  color: #ffc800;
+}
+
+.device-status.status-booting,
+.device-status.status-updating {
+  background: rgba(0, 200, 255, 0.2);
+  color: #00c8ff;
+}
+
+.device-status.status-error,
+.device-status.status-unreachable {
+  background: rgba(255, 50, 50, 0.2);
+  color: #ff3232;
+}
+
+.device-category {
+  font-size: 0.85rem;
+  color: rgba(0, 255, 255, 0.7);
+  text-transform: capitalize;
+}
+
+.device-unauthorized {
+  font-size: 1.5rem;
+  filter: drop-shadow(0 0 4px rgba(255, 200, 0, 0.5));
+}
+
+.device-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
+}
+
+.detail-item {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.detail-item .label {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.detail-item .value {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 500;
+}
+
+.device-capabilities {
+  margin-bottom: 16px;
+}
+
+.capabilities-label {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 8px;
+  display: block;
+}
+
+.capabilities-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.capability-tag {
+  font-size: 0.75rem;
+  padding: 4px 8px;
+  background: rgba(0, 255, 255, 0.15);
+  border: 1px solid rgba(0, 255, 255, 0.3);
+  border-radius: 6px;
+  color: rgba(0, 255, 255, 0.9);
+  text-transform: capitalize;
+}
+
+.device-status-message {
+  padding: 10px;
+  margin-bottom: 12px;
+  background: rgba(0, 200, 255, 0.1);
+  border: 1px solid rgba(0, 200, 255, 0.3);
+  border-radius: 8px;
+  color: rgba(0, 255, 255, 0.9);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.device-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.action-btn {
+  flex: 1;
+  min-width: 80px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.action-btn.action-on {
+  background: linear-gradient(135deg, rgba(0, 255, 150, 0.3), rgba(0, 200, 100, 0.3));
+  color: #00ff96;
+  border: 1px solid rgba(0, 255, 150, 0.4);
+}
+
+.action-btn.action-on:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(0, 255, 150, 0.5), rgba(0, 200, 100, 0.5));
+  box-shadow: 0 0 15px rgba(0, 255, 150, 0.4);
+}
+
+.action-btn.action-off {
+  background: linear-gradient(135deg, rgba(255, 50, 50, 0.3), rgba(200, 0, 0, 0.3));
+  color: #ff5050;
+  border: 1px solid rgba(255, 50, 50, 0.4);
+}
+
+.action-btn.action-off:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(255, 50, 50, 0.5), rgba(200, 0, 0, 0.5));
+  box-shadow: 0 0 15px rgba(255, 50, 50, 0.4);
+}
+
+.action-btn.action-standby {
+  background: linear-gradient(135deg, rgba(255, 200, 0, 0.3), rgba(200, 150, 0, 0.3));
+  color: #ffc800;
+  border: 1px solid rgba(255, 200, 0, 0.4);
+}
+
+.action-btn.action-standby:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(255, 200, 0, 0.5), rgba(200, 150, 0, 0.5));
+  box-shadow: 0 0 15px rgba(255, 200, 0, 0.4);
+}
+
+.action-btn.action-restart {
+  background: linear-gradient(135deg, rgba(0, 200, 255, 0.3), rgba(0, 150, 200, 0.3));
+  color: #00c8ff;
+  border: 1px solid rgba(0, 200, 255, 0.4);
+}
+
+.action-btn.action-restart:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(0, 200, 255, 0.5), rgba(0, 150, 200, 0.5));
+  box-shadow: 0 0 15px rgba(0, 200, 255, 0.4);
+}
+
+.action-btn.action-info {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.action-btn.action-info:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.device-confirm-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(5px);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.device-confirm-dialog {
+  background: rgba(20, 30, 40, 0.95);
+  border: 1px solid rgba(0, 255, 255, 0.3);
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 300px;
+  text-align: center;
+}
+
+.device-confirm-dialog p {
+  color: rgba(255, 255, 255, 0.9);
+  margin-bottom: 20px;
+  font-size: 1rem;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.confirm-actions .btn {
+  padding: 10px 20px;
+  font-size: 0.9rem;
+}

@@ -1,13 +1,15 @@
 {
   "name": "seuli-os-desktop",
   "private": true,
-  "version": "1.0.0",
-  "description": "SEULI OS Companion Desktop Application",
+  "version": "2.0.0",
+  "description": "SEULI OS JARVIS — Desktop Application with Intelligent Assistant",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "test": "vitest",
+    "test:run": "vitest run",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -21,6 +23,10 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "typescript": "^5.5.3",
-    "vite": "^5.3.4"
+    "vite": "^5.3.4",
+    "vitest": "^2.1.9",
+    "@testing-library/react": "^16.1.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "jsdom": "^25.0.1"
   }
 }

@@ -2,24 +2,30 @@ import { useState } from "react";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import Dashboard from "./pages/Dashboard";
+import Devices from "./pages/Devices";
+import JarvisAssistant from "./pages/JarvisAssistant";
 import Downloads from "./pages/Downloads";
 import VirtualMachines from "./pages/VirtualMachines";
 import Settings from "./pages/Settings";
 import About from "./pages/About";
 
-type Page = "dashboard" | "downloads" | "vms" | "settings" | "about";
+type Page = "dashboard" | "devices" | "jarvis" | "downloads" | "vms" | "settings" | "about";
 
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
 
-  const handleNavigate = (page: "dashboard" | "downloads" | "vms" | "settings" | "about") => {
-    setCurrentPage(page);
+  const handleNavigate = (page: string) => {
+    setCurrentPage(page as Page);
   };
 
   const renderPage = () => {
     switch (currentPage) {
       case "dashboard":
         return <Dashboard />;
+      case "devices":
+        return <Devices />;
+      case "jarvis":
+        return <JarvisAssistant />;
       case "downloads":
         return <Downloads />;
       case "vms":
