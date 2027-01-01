@@ -44,22 +44,59 @@ pub fn get_interfaces() -> Result<Vec<NetworkInterfaceInfo>, String> {
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     let mut interfaces = Vec::new();
+    let mut current_name = String::new();
 
     for line in stdout.lines() {
-        if line.contains("inet ") && !line.contains("127.0.0.1") {
-            if let Some(ip) = line.split_whitespace().nth(1) {
-                let ip_only = ip.split('/').next().unwrap_or(ip);
-                interfaces.push(NetworkInterfaceInfo {
-                    name: "network".to_string(),
-                    address: ip_only.to_string(),
-                    subnet: format!("{}.0/24", ip_only.rsplit('.').skip(1).collect::<Vec<_>>().iter().rev().collect::<String>()),
-                    active: true,
-                });
+        if cfg!(target_os = "windows") {
+            if line.contains("adapter") {
+                if !current_name.is_empty() {
+                    // Already handled below
+                }
+                if let Some(name) = line.split(':').next() {
+                    current_name = name.trim().to_string();
+                }
+            }
+            if line.contains("IPv4") || line.contains("Adresse IPv4") {
+                if let Some(ip_part) = line.split(':').nth(1) {
+                    let ip = ip_part.trim().to_string();
+                    if !ip.is_empty() && !ip.starts_with("127.") {
+                        interfaces.push(NetworkInterfaceInfo {
+                            name: current_name.clone(),
+                            address: ip.clone(),
+                            subnet: get_subnet(&ip),
+                            active: true,
+                        });
+                    }
+                }
+            }
+        } else {
+            if line.ends_with(':') && !line.starts_with(' ') && !line.starts_with('\t') {
+                current_name = line.trim_end_matches(':').to_string();
+            }
+            if line.trim().starts_with("inet ") && !line.contains("127.0.0.1") {
+                if let Some(ip_cidr) = line.trim().split_whitespace().nth(1) {
+                    let ip = ip_cidr.split('/').next().unwrap_or(ip_cidr);
+                    interfaces.push(NetworkInterfaceInfo {
+                        name: current_name.clone(),
+                        address: ip.to_string(),
+                        subnet: get_subnet(ip),
+                        active: true,
+                    });
+                }
             }
         }
     }
 
     Ok(interfaces)
+}
+
+fn get_subnet(ip: &str) -> String {
+    let parts: Vec<&str> = ip.split('.').collect();
+    if parts.len() == 4 {
+        format!("{}.{}.{}.0/24", parts[0], parts[1], parts[2])
+    } else {
+        String::new()
+    }
 }
 
 #[tauri::command]

@@ -4,6 +4,8 @@
   "version": "2.0.0",
   "identifier": "com.seuli.os.desktop",
   "build": {
+    "beforeDevCommand": "",
+    "beforeBuildCommand": "",
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist"
   },

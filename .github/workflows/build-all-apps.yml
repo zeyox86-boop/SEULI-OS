@@ -329,24 +329,61 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "applications/desktop/dist" | Out-Null
           $archive = Get-ChildItem release-files/*.tar.gz | Select-Object -First 1
+          if (-not $archive) {
+            Write-Host "❌ No tar.gz found in release-files/"
+            Get-ChildItem release-files/
+            exit 1
+          }
           Write-Host "Extracting: $($archive.FullName)"
           tar -xzf $archive.FullName -C applications/desktop/dist
           Write-Host "Frontend extracted:"
           Get-ChildItem applications/desktop/dist
 
+      - name: Check dist contents
+        working-directory: applications/desktop
+        run: |
+          Write-Host "=== dist/ contents ==="
+          Get-ChildItem dist/ -Recurse | Select-Object FullName | Format-Table
+          Write-Host "=== tauri.conf.json ==="
+          Get-Content src-tauri/tauri.conf.json
+          Write-Host "=== Cargo.toml ==="
+          Get-Content src-tauri/Cargo.toml
+
+      - name: Rust cargo check
+        working-directory: applications/desktop/src-tauri
+        run: cargo check 2>&1
+
       - name: Build Tauri application
         working-directory: applications/desktop
-        run: npx tauri build --verbose
+        run: |
+          npx tauri build --verbose 2>&1 | Tee-Object -Variable tauriOutput
+          Write-Host "TAURI_BUILD_OUTPUT_END"
+          # Store output for next step
+          $tauriOutput | Out-File -FilePath "${{ runner.temp }}/tauri-build.log"
+        continue-on-error: true
+
+      - name: Dump Tauri build log on failure
+        if: failure()
+        run: |
+          Write-Host "=== Full Tauri build log ==="
+          if (Test-Path "${{ runner.temp }}/tauri-build.log") {
+            Get-Content "${{ runner.temp }}/tauri-build.log" -Tail 200
+          }
 
       - name: Verify build outputs
         shell: pwsh
         run: |
           $BUNDLE_DIR = "applications/desktop/src-tauri/target/release/bundle"
-          Write-Host "Checking bundle directory..."
+          Write-Host "=== Checking bundle directory ==="
           if (Test-Path $BUNDLE_DIR) {
             Get-ChildItem $BUNDLE_DIR -Recurse | Select-Object FullName, Length | Format-Table
           } else {
-            Write-Host "Bundle directory not found!"
+            Write-Host "❌ Bundle directory not found: $BUNDLE_DIR"
+            Write-Host "=== target/ contents ==="
+            if (Test-Path "applications/desktop/src-tauri/target") {
+              Get-ChildItem "applications/desktop/src-tauri/target" -Recurse -Depth 2 | Select-Object FullName | Format-Table
+            }
+            exit 1
           }
           
           if (Test-Path "$BUNDLE_DIR\nsis\*.exe") {
@@ -424,12 +461,23 @@ jobs:
           path: release-files/
 
       - name: Extract frontend build
-        working-directory: applications/desktop
         run: |
+          pwd
+          echo "=== release-files contents ==="
+          ls -la ../release-files/
           mkdir -p dist
-          tar -xzf "../release-files/$(ls ../release-files/ | head -1)" -C dist
-          echo "✅ Frontend extracted"
-          ls dist/
+          ARCHIVE=$(find "$(pwd)/../release-files" -name "*.tar.gz" -type f | head -1)
+          echo "Archive found: $ARCHIVE"
+          if [ -z "$ARCHIVE" ]; then
+            echo "❌ No tar.gz found"
+            exit 1
+          fi
+          echo "=== Extracting ==="
+          tar -xzf "$ARCHIVE" -C dist
+          echo "✅ Frontend extracted:"
+          ls -la dist/
+          echo "=== dist/index.html check ==="
+          test -f dist/index.html && echo "✅ index.html found" || echo "❌ index.html MISSING"
 
       - name: Build Tauri application
         working-directory: applications/desktop
