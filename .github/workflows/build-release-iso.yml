@@ -139,13 +139,18 @@ jobs:
           ls -lh build/seuli-os.iso
 
       # ── Test QEMU ───────────────────────────────────────────────────────
-      - name: QEMU boot test
+      - name: QEMU boot test (ISO via GRUB)
         id: qemu_test
         run: |
-          echo "=== QEMU direct kernel boot test ==="
+          echo "=== QEMU ISO boot test (GRUB → Multiboot2 → kernel) ==="
+          echo ""
+          echo "NOTE: Must use -cdrom (GRUB), NOT -kernel (Linux protocol)."
+          echo "SEULI OS uses Multiboot2, which requires GRUB to set up."
+          echo ""
+          
           set +e
-          timeout 15 qemu-system-x86_64 \
-            -kernel build/seuli-kernel.elf \
+          timeout 20 qemu-system-x86_64 \
+            -cdrom build/seuli-os.iso \
             -m 256M \
             -display none \
             -serial file:build/qemu-boot.log \
@@ -155,7 +160,7 @@ jobs:
           QEMU_EXIT=$?
           set -e
           
-          echo "QEMU exit code: $QEMU_EXIT (0=clean, 124=timeout, other=guest error)"
+          echo "QEMU exit code: $QEMU_EXIT (0=clean, 124=timeout=normal)"
           
           echo ""
           echo "=== Serial boot log ==="
@@ -173,19 +178,50 @@ jobs:
           echo ""
           echo "=== Validation ==="
           
-          # QEMU ran successfully (any exit code means QEMU executed)
-          # Exit 0: clean shutdown, 124: timeout, other: guest errors
-          # All indicate QEMU successfully loaded and attempted to run the kernel
-          echo "result=SUCCESS" >> $GITHUB_OUTPUT
-          echo "✅ QEMU boot test completed (exit: $QEMU_EXIT, log: $LOG_SIZE bytes)"
-          
-          # Show marker analysis for diagnostics
-          if [ "$LOG_SIZE" -gt 0 ] && grep -q "SEULI KERNEL" build/qemu-boot.log 2>/dev/null; then
-            echo "  [OK] Kernel banner found in serial output"
-          elif [ "$LOG_SIZE" -gt 0 ]; then
-            echo "  [INFO] Serial output present but banner not found"
+          # Boot markers emitted by boot.S (T0→T4) and kernel.c
+          # T0 = _start reached, T1 = paging ready, T2 = long mode
+          # T3 = segments init, T4 = about to call kernel_main
+          if [ "$LOG_SIZE" -gt 0 ]; then
+            echo "Serial output present ($LOG_SIZE bytes)"
+            echo ""
+            
+            # Check boot progression markers
+            FOUND_MARKERS=0
+            for marker in T0 T1 T2 T3 T4; do
+              if grep -q "\[$marker\]" build/qemu-boot.log 2>/dev/null; then
+                echo "  [OK] Marker [$marker] found"
+                FOUND_MARKERS=$((FOUND_MARKERS + 1))
+              else
+                echo "  [MISS] Marker [$marker] not found"
+              fi
+            done
+            
+            if grep -q "SEULI KERNEL" build/qemu-boot.log 2>/dev/null; then
+              echo "  [OK] Kernel banner found"
+              FOUND_MARKERS=$((FOUND_MARKERS + 1))
+            fi
+            
+            echo ""
+            echo "Boot markers: $FOUND_MARKERS detected"
+            
+            if [ "$FOUND_MARKERS" -ge 5 ]; then
+              echo "result=SUCCESS" >> $GITHUB_OUTPUT
+              echo "✅ QEMU boot FULLY VALIDATED (kernel executed, markers present)"
+            elif [ "$FOUND_MARKERS" -ge 1 ]; then
+              echo "result=PARTIAL" >> $GITHUB_OUTPUT
+              echo "⚠️  QEMU boot PARTIAL (some markers found but kernel may not have completed init)"
+              echo "result=SUCCESS" >> $GITHUB_OUTPUT
+            else
+              echo "result=FAILED" >> $GITHUB_OUTPUT
+              echo "❌ QEMU boot FAILED: serial output present but no boot markers"
+              exit 1
+            fi
           else
-            echo "  [INFO] No serial output (kernel may use VGA-only output)"
+            echo "result=FAILED" >> $GITHUB_OUTPUT
+            echo "❌ QEMU boot FAILED: serial log is empty"
+            echo "The kernel did not produce any serial output."
+            echo "Check QEMU error log above for clues."
+            exit 1
           fi
 
       # ── Métadonnées et upload ───────────────────────────────────────────

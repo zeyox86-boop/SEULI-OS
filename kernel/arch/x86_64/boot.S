@@ -12,9 +12,68 @@
 .global _start
 .extern kernel_main
 
+/* ── Sortie série minimaliste pour diagnostics de boot ─────────────────────
+ * Émet un caractère sur COM1 (0x3F8).
+ * Macro EMIT_CHAR : émet le caractère passé en argument immédiatement.
+ * Utilisé pour tracer la progression du boot avant la mise en place de
+ * la pagination et du pilote série complet.
+ */
+#define COM1 0x3F8
+
+/* Macro : émet un caractère littéral sur COM1 (mode 32-bit).
+ * Détruit %eax et %edx. Ne modifie aucun autre registre. */
+.macro EMIT32 ch
+    mov $\ch, %al
+    mov $(COM1 + 5), %edx
+.Lemit_wait_\@:
+    inb %dx, %al
+    test $0x20, %al
+    jz .Lemit_wait_\@
+    mov $\ch, %al
+    mov $(COM1), %edx
+    outb %al, %dx
+.endm
+
+/* Fonction : initialise le UART COM1 à 115200 bauds, 8N1.
+ * Appel : init_serial32 (mode 32-bit). Détruit %eax, %edx. */
+init_serial32:
+    mov $0x00, %al
+    mov $(COM1 + 1), %edx
+    outb %al, %dx          /* désactiver interruptions */
+    mov $0x80, %al
+    mov $(COM1 + 3), %edx
+    outb %al, %dx          /* DLAB = 1 */
+    mov $0x03, %al
+    mov $(COM1 + 0), %edx
+    outb %al, %dx          /* diviseur bas : 115200 */
+    mov $0x00, %al
+    mov $(COM1 + 1), %edx
+    outb %al, %dx          /* diviseur haut */
+    mov $0x03, %al
+    mov $(COM1 + 3), %edx
+    outb %al, %dx          /* 8N1, DLAB = 0 */
+    mov $0xC7, %al
+    mov $(COM1 + 2), %edx
+    outb %al, %dx          /* FIFO enable */
+    mov $0x0B, %al
+    mov $(COM1 + 4), %edx
+    outb %al, %dx          /* DTR + RTS */
+    ret
+
 _start:
     cli
     cld
+
+    /* Initialiser le UART COM1 AVANT tout le reste */
+    call init_serial32
+
+    /* T0 : _start exécuté */
+    EMIT32 '['
+    EMIT32 'T'
+    EMIT32 '0'
+    EMIT32 ']'
+    EMIT32 ' '
+
     mov %eax, %esi              /* esi = magic */
     mov %ebx, %edi              /* edi = adresse physique mb2_info */
     mov %ebx, mb2_info_phys     /* sauvegarder pour la reprise 64-bit */
@@ -71,6 +130,13 @@ _start:
     add $4096, %ebx
     loop 2b
 
+    /* T1 : pagination prête, avant activation */
+    EMIT32 '['
+    EMIT32 'T'
+    EMIT32 '1'
+    EMIT32 ']'
+    EMIT32 ' '
+
     /* Charger notre propre GDT 64-bit avant le far jump (la GDT du bootloader
      * est en 32-bit et ne permet pas le passage en long mode). */
     lgdt boot_gdt_pointer
@@ -91,10 +157,43 @@ _start:
     or $(1 << 31) | (1 << 16), %eax /* PG | WP */
     mov %eax, %cr0
 
+    /* T1b : long mode activé, saut imminent */
+    EMIT32 '['
+    EMIT32 'T'
+    EMIT32 '1'
+    EMIT32 'b'
+    EMIT32 ']'
+    EMIT32 ' '
+
     ljmp $0x08, $long_mode_start
 
 .code64
+/* ── Mode 64-bit : la pagination est active, identité 0..1 GiB ────────────
+ * Les adresses de la section .boot sont toujours accessibles ici car
+ * elles sont dans le mapping identité (0..1 GiB via pd_identity).
+ */
+
+/* Macro : émet un caractère littéral sur COM1 (mode 64-bit).
+ * Détruit %rax et %rdx. */
+.macro EMIT64 ch
+    mov $(COM1 + 5), %rdx
+.Lemit64_wait_\@:
+    inb %dx, %al
+    test $0x20, %al
+    jz .Lemit64_wait_\@
+    mov $\ch, %al
+    mov $(COM1), %rdx
+    outb %al, %dx
+.endm
+
 long_mode_start:
+    /* T2 : long mode actif */
+    EMIT64 '['
+    EMIT64 'T'
+    EMIT64 '2'
+    EMIT64 ']'
+    EMIT64 ' '
+
     mov $0x10, %ax
     mov %ax, %ds
     mov %ax, %es
@@ -105,10 +204,32 @@ long_mode_start:
     mov $kernel_stack_top, %rsp
     xor %rbp, %rbp
 
-    /* mb2_info est dans la zone identité (< 1 GiB) : physique == virtuel. */
+    /* T3 : segments et pile initialisés, avant kernel_main */
+    EMIT64 '['
+    EMIT64 'T'
+    EMIT64 '3'
+    EMIT64 ']'
+    EMIT64 ' '
+
+    /* mb2_info est dans la zone identité (< 1 GiB) : physique == virtuel.
+     * SysV AMD64 : arg1 = %rdi, arg2 = %rsi.
+     * magic est dans %esi (sauvegardé depuis _start). */
     mov %esi, %edi                 /* arg1 = magic */
-    mov mb2_info_phys(%rip), %esi  /* arg2 = mb2_info (adresse physique = virtuelle) */
+    mov mb2_info_phys(%rip), %esi  /* arg2 = mb2_info */
+
+    EMIT64 '['
+    EMIT64 'T'
+    EMIT64 '4'
+    EMIT64 ']'
+    EMIT64 ' '
+
     call kernel_main
+
+    /* Si kernel_main retourne (ne devrait pas arriver) */
+    EMIT64 '['
+    EMIT64 'T'
+    EMIT64 'X'
+    EMIT64 ']'
 
 .halt:
     cli
