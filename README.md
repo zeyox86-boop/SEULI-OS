@@ -126,6 +126,7 @@ Les workflows GitHub Actions automatisent :
 
 | Workflow | Description |
 |----------|-------------|
+| `build-all-apps.yml` | **Workflow global** : Build complet (ISO + Desktop + Android) |
 | `build-release-iso.yml` | Compilation noyau + ISO + QEMU + Release |
 | `release-apps.yml` | Build Android/Desktop + publication Release |
 | `qemu-boot.yml` | Validation du démarrage QEMU |
@@ -133,6 +134,25 @@ Les workflows GitHub Actions automatisent :
 | `desktop-build.yml` | Vérification frontend Desktop (standalone) |
 | `full-ci.yml` | Pipeline complète (noyau + ISO + Android + Desktop) |
 | `nightly-build.yml` | Compilation nocturne automatique |
+
+### Compilation globale
+
+Le workflow `build-all-apps.yml` permet de compiler tous les composants du projet en une seule exécution :
+
+```bash
+# Compiler tous les composants
+gh workflow run build-all-apps.yml --field build_all=true
+
+# Compiler uniquement l'ISO
+gh workflow run build-all-apps.yml --field build_iso=true
+
+# Compiler uniquement Windows
+gh workflow run build-all-apps.yml --field build_windows=true
+```
+
+Le workflow détecte automatiquement les composants modifiés et ne compile que ce qui a changé (sauf en mode manuel). Les fichiers générés sont publiés dans GitHub Releases avec des notes de version détaillées.
+
+📖 Rapport complet : [`BUILD_ALL_REPORT.md`](BUILD_ALL_REPORT.md)
 
 ### Publication automatique des applications
 

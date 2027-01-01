@@ -2,9 +2,81 @@
 
 ## Vue d'ensemble
 
-Le workflow `release-apps.yml` automatise la compilation, la vérification et la publication des applications SEULI OS dans les **GitHub Releases**.
+Le système de publication automatique de SEULI OS comprend deux workflows principaux :
 
-**Workflow** : `.github/workflows/release-apps.yml`
+1. **`build-all-apps.yml`** (workflow global) : Compile **tous** les composants du projet (ISO + Desktop + Android) en une seule exécution
+2. **`release-apps.yml`** (workflow applicatif) : Compile uniquement les **applications** (Desktop + Android)
+
+**Workflows** :
+- `.github/workflows/build-all-apps.yml` (global)
+- `.github/workflows/release-apps.yml` (applicatif)
+
+---
+
+## Workflow global — Build All Apps
+
+### Objectif
+
+Compiler et publier **tous les composants** du projet SEULI OS en une seule exécution :
+- 💿 SEULI OS ISO (kernel + boot)
+- 🪟 Desktop Windows (EXE + MSI)
+- 🐧 Desktop Linux (AppImage + DEB)
+- 🤖 Android APK
+
+### Déclenchement
+
+```bash
+# Compiler tous les composants
+gh workflow run build-all-apps.yml --field build_all=true
+
+# Compiler uniquement l'ISO
+gh workflow run build-all-apps.yml --field build_iso=true
+
+# Compiler uniquement Windows
+gh workflow run build-all-apps.yml --field build_windows=true
+
+# Compiler uniquement Linux
+gh workflow run build-all-apps.yml --field build_linux=true
+
+# Compiler uniquement Android
+gh workflow run build-all-apps.yml --field build_android=true
+```
+
+### Jobs du workflow
+
+```yaml
+1. detect          → Détection des changements + versioning
+2. build-iso       → Compilation kernel + ISO + QEMU test
+3. build-windows   → Desktop Windows (EXE + MSI)
+4. build-linux     → Desktop Linux (AppImage + DEB)
+5. build-android   → Android APK
+6. publish-release → Publication GitHub Release
+7. build-summary   → Résumé GitHub Actions
+```
+
+### Artefacts générés
+
+| Nom | Contenu |
+|-----|---------|
+| `seuli-os-iso` | `seuli-os.iso` |
+| `seuli-windows` | `SEULI-OS-Windows-*.exe`, `SEULI-OS-Windows-*.msi` |
+| `seuli-linux` | `SEULI-OS-Linux-*.AppImage`, `SEULI-OS-Linux-*.deb` |
+| `seuli-android` | `SEULI-OS-Android-*.apk` |
+
+### Caractéristiques
+
+- ✅ **Détection automatique** : Compile uniquement les composants modifiés (sauf mode manuel)
+- ✅ **Compilation parallèle** : ISO, Windows, Linux, Android compilent simultanément
+- ✅ **Publication conditionnelle** : Crée une Release uniquement si au moins un composant réussit
+- ✅ **Notes de version claires** : Indique explicitement les succès/échecs de chaque composant
+- ✅ **Artefacts séparés** : Chaque plateforme a son artefact (disponible même si la Release échoue)
+- ✅ **Logs détaillés** : Upload automatique des logs en cas d'échec
+
+📖 **Rapport complet** : [`BUILD_ALL_REPORT.md`](../BUILD_ALL_REPORT.md)
+
+---
+
+## Workflow applicatif — Release Apps
 
 ---
 
