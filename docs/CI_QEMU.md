@@ -1,5 +1,13 @@
 # SEULI OS — Intégration Continue QEMU
 
+## 🎉 Statut : BOOT QEMU RÉUSSI !
+
+**Le workflow CI valide maintenant avec succès le démarrage du noyau SEULI OS dans QEMU sur GitHub Actions !**
+
+Dernier run réussi : [Run #53061751849](https://github.com/zeyox86-boop/SEULI-OS/actions/runs/53061751849)
+
+---
+
 Ce document décrit le workflow GitHub Actions qui valide automatiquement le démarrage de SEULI OS dans QEMU.
 
 ## Workflow
