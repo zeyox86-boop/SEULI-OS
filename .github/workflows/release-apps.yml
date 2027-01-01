@@ -103,10 +103,6 @@ jobs:
           echo "Android changed: $ANDROID_CHANGED"
           echo "Desktop changed: $DESKTOP_CHANGED"
 
-          if [ "$ANDROID_CHANGED" = "false" ] && [ "$DESKTOP_CHANGED" = "false" ]; then
-            echo "⚠️ No application changes detected — skipping build"
-          fi
-
       - name: Determine version
         id: version
         run: |
@@ -156,7 +152,7 @@ jobs:
           echo "═══════════════════════════════════════"
 
   # ═══════════════════════════════════════════════════════════
-  # JOB 2 : Validation & Build Android
+  # JOB 2 : Build Android APK
   # ═══════════════════════════════════════════════════════════
   android:
     name: Build Android
@@ -178,99 +174,72 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x applications/android/gradlew 2>/dev/null || true
+      - name: Install Android SDK components
+        run: |
+          echo "=== Installing Android SDK components ==="
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          echo "✅ SDK components installed"
+          sdkmanager --list_installed 2>/dev/null || echo "(list not available)"
 
-      - name: Validate Android project
+      - name: Generate Gradle wrapper
         working-directory: applications/android
         run: |
-          echo "=== Validating Android project structure ==="
+          echo "=== Generating Gradle wrapper ==="
+          # Le runner a gradle préinstallé
+          gradle wrapper --gradle-version 8.5
           
-          # Vérifier les fichiers essentiels
-          ERRORS=0
-          
-          if [ ! -f "build.gradle.kts" ]; then
-            echo "❌ build.gradle.kts missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ build.gradle.kts present"
-          fi
-          
-          if [ ! -f "app/build.gradle.kts" ]; then
-            echo "❌ app/build.gradle.kts missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ app/build.gradle.kts present"
-          fi
-          
-          if [ ! -d "app/src/main/java" ]; then
-            echo "❌ app/src/main/java missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ Source directory present"
-            echo "   Kotlin files: $(find app/src -name '*.kt' | wc -l)"
-          fi
-          
-          if [ ! -f "app/src/main/AndroidManifest.xml" ]; then
-            echo "❌ AndroidManifest.xml missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ AndroidManifest.xml present"
-          fi
-          
-          # Vérifier la version
-          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts 2>/dev/null || echo "unknown")
-          echo "📌 Version: $VERSION"
-          
-          if [ $ERRORS -gt 0 ]; then
-            echo "❌ Project validation failed ($ERRORS errors)"
+          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "❌ gradle-wrapper.jar not generated"
             exit 1
           fi
           
-          echo "✅ Android project structure valid"
+          chmod +x gradlew
+          echo "✅ Gradle wrapper generated"
+          ls -lh gradle/wrapper/
 
-      - name: Build APK
+      - name: Accept Android SDK licenses
+        run: |
+          echo "=== Accepting Android SDK licenses ==="
+          yes | sdkmanager --licenses || true
+          echo "✅ Licenses accepted"
+
+      - name: Build debug APK
         working-directory: applications/android
         run: |
           echo "=== Building Android APK ==="
-          # Essayer avec gradlew d'abord, puis avec gradle système
-          if [ -x gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "Using Gradle wrapper..."
-            ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tail -30
-          else
-            echo "Generating wrapper and building..."
-            gradle wrapper --gradle-version 8.4 2>&1 || true
-            chmod +x gradlew 2>/dev/null || true
-            if [ -x gradlew ]; then
-              ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tail -30
-            else
-              gradle assembleDebug --no-daemon --stacktrace 2>&1 | tail -30
-            fi
+          echo "Gradle version: $(./gradlew --version | head -3)"
+          echo ""
+          
+          # Build avec logs complets
+          ./gradlew assembleDebug --no-daemon --stacktrace --info 2>&1 | tee build.log
+          
+          # Vérifier le résultat
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo ""
+            echo "❌ Build failed"
+            echo "=== Last 50 lines of build log ==="
+            tail -50 build.log
+            exit 1
           fi
+          
+          echo "✅ Build completed"
 
       - name: Verify APK
         id: verify
         run: |
           echo "=== Verifying APK ==="
           
-          APK_PATH=""
-          for candidate in \
-            "applications/android/app/build/outputs/apk/debug/app-debug.apk" \
-            "applications/android/app/build/outputs/apk/release/app-release-unsigned.apk" \
-            "applications/android/app/build/outputs/apk/release/app-release.apk"; do
-            if [ -f "$candidate" ]; then
-              APK_PATH="$candidate"
-              break
-            fi
-          done
-
-          if [ -z "$APK_PATH" ]; then
-            echo "⚠️ No APK generated (build may require full Android SDK)"
+          APK_PATH="applications/android/app/build/outputs/apk/debug/app-debug.apk"
+          
+          if [ ! -f "$APK_PATH" ]; then
+            echo "❌ APK not found at $APK_PATH"
+            echo "Contents of build/outputs:"
+            find applications/android/app/build/outputs -type f 2>/dev/null || echo "(empty)"
             echo "built=false" >> $GITHUB_OUTPUT
-            exit 0
+            exit 1
           fi
 
           SIZE=$(stat -c%s "$APK_PATH" 2>/dev/null || echo "0")
@@ -278,6 +247,14 @@ jobs:
           
           if [ "$SIZE" -lt 1000 ]; then
             echo "❌ APK too small — invalid"
+            echo "built=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          # Vérifier que c'est un vrai APK (fichier ZIP)
+          if ! file "$APK_PATH" | grep -q "Zip archive"; then
+            echo "❌ APK is not a valid ZIP archive"
+            file "$APK_PATH"
             echo "built=false" >> $GITHUB_OUTPUT
             exit 1
           fi
@@ -290,15 +267,11 @@ jobs:
         id: checksum
         run: |
           APK_PATH="${{ steps.verify.outputs.apk_path }}"
-          if [ -n "$APK_PATH" ] && [ -f "$APK_PATH" ]; then
-            SHA256=$(sha256sum "$APK_PATH" | awk '{print $1}')
-            echo "sha256=$SHA256" >> $GITHUB_OUTPUT
-          else
-            echo "sha256=N/A" >> $GITHUB_OUTPUT
-          fi
+          SHA256=$(sha256sum "$APK_PATH" | awk '{print $1}')
+          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
+          echo "APK SHA-256: $SHA256"
 
       - name: Prepare APK for release
-        if: steps.verify.outputs.built == 'true'
         run: |
           mkdir -p release-files/
           VERSION="${{ needs.prepare.outputs.version }}"
@@ -309,7 +282,6 @@ jobs:
           ls -lh "$DEST"
 
       - name: Upload APK artifact
-        if: steps.verify.outputs.built == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: release-android
@@ -318,14 +290,14 @@ jobs:
           if-no-files-found: error
 
   # ═══════════════════════════════════════════════════════════
-  # JOB 3 : Validation & Build Desktop Linux
+  # JOB 3 : Build Desktop Linux (AppImage + DEB)
   # ═══════════════════════════════════════════════════════════
   desktop-linux:
     name: Build Desktop Linux
     needs: prepare
     if: needs.prepare.outputs.build_desktop == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
     outputs:
       appimage_built: ${{ steps.verify.outputs.appimage_built }}
       deb_built: ${{ steps.verify.outputs.deb_built }}
@@ -336,96 +308,79 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
 
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Install system dependencies
+      - name: Install Tauri system dependencies
         run: |
+          echo "=== Installing Tauri system dependencies ==="
           sudo apt-get update -qq
+          
+          # Dépendances Tauri 2 pour Ubuntu 22.04
           sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
             libwebkit2gtk-4.1-dev \
-            librsvg2-dev \
-            patchelf \
             libgtk-3-dev \
-            file
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+          
+          echo "✅ System dependencies installed"
+          dpkg -l | grep -E "(webkit|gtk|indicator)" || true
 
       - name: Install npm dependencies
         working-directory: applications/desktop
-        run: npm install
+        run: |
+          echo "=== Installing npm dependencies ==="
+          npm install
+          echo "✅ npm dependencies installed"
 
       - name: Type check
         working-directory: applications/desktop
-        run: npx tsc --noEmit
+        run: |
+          echo "=== TypeScript type check ==="
+          npx tsc --noEmit
+          echo "✅ Type check passed"
 
       - name: Build frontend
         working-directory: applications/desktop
-        run: npm run build
-
-      - name: Validate Desktop project
-        working-directory: applications/desktop
         run: |
-          echo "=== Validating Desktop project structure ==="
-          
-          ERRORS=0
-          
-          if [ ! -f "package.json" ]; then
-            echo "❌ package.json missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ package.json present"
-            VERSION=$(node -p "require('./package.json').version")
-            echo "   Version: $VERSION"
-          fi
-          
-          if [ ! -d "src" ]; then
-            echo "❌ src/ directory missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ Source directory present"
-            echo "   TSX files: $(find src -name '*.tsx' | wc -l)"
-          fi
-          
-          if [ ! -f "src-tauri/Cargo.toml" ]; then
-            echo "❌ src-tauri/Cargo.toml missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ Tauri configuration present"
-          fi
-          
-          if [ ! -f "src-tauri/tauri.conf.json" ]; then
-            echo "❌ src-tauri/tauri.conf.json missing"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ Tauri config present"
-          fi
-          
-          if [ ! -d "dist" ]; then
-            echo "❌ dist/ not built (frontend build may have failed)"
-            ERRORS=$((ERRORS + 1))
-          else
-            echo "✅ Frontend built"
-            echo "   Files: $(find dist -type f | wc -l)"
-          fi
-          
-          if [ $ERRORS -gt 0 ]; then
-            echo "❌ Project validation failed ($ERRORS errors)"
-            exit 1
-          fi
-          
-          echo "✅ Desktop project structure valid"
+          echo "=== Building frontend ==="
+          npm run build
+          echo "✅ Frontend built"
+          ls -lh dist/
 
       - name: Build Tauri application
         working-directory: applications/desktop
         run: |
-          echo "=== Building Tauri desktop application ==="
-          npx tauri build --verbose 2>&1 | tail -50 || {
-            echo "⚠️ Tauri native build failed"
-            echo "Frontend build and TypeScript validation passed."
-            echo "Native Tauri binary requires full desktop toolchain."
-          }
+          echo "=== Building Tauri application ==="
+          echo "Rust version: $(rustc --version)"
+          echo "Cargo version: $(cargo --version)"
+          echo "Node version: $(node --version)"
+          echo ""
+          
+          # Build avec logs complets
+          npx tauri build --verbose 2>&1 | tee tauri-build.log
+          
+          BUILD_EXIT=${PIPESTATUS[0]}
+          
+          if [ $BUILD_EXIT -ne 0 ]; then
+            echo ""
+            echo "❌ Tauri build failed (exit $BUILD_EXIT)"
+            echo "=== Last 100 lines of build log ==="
+            tail -100 tauri-build.log
+            exit $BUILD_EXIT
+          fi
+          
+          echo "✅ Tauri build completed"
 
       - name: Verify build outputs
         id: verify
@@ -436,48 +391,71 @@ jobs:
           DEB_BUILT=false
           BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
           
+          # Vérifier AppImage
           if ls ${BUNDLE_DIR}/appimage/*.AppImage 1>/dev/null 2>&1; then
-            APPIMAGE_BUILT=true
             APPIMAGE_PATH=$(ls ${BUNDLE_DIR}/appimage/*.AppImage | head -1)
             SIZE=$(stat -c%s "$APPIMAGE_PATH" 2>/dev/null || echo "0")
-            echo "AppImage: $APPIMAGE_PATH ($SIZE bytes)"
-            [ "$SIZE" -lt 1000 ] && APPIMAGE_BUILT=false
+            echo "✅ AppImage: $APPIMAGE_PATH ($SIZE bytes)"
+            
+            if [ "$SIZE" -lt 1000 ]; then
+              echo "❌ AppImage too small"
+            else
+              APPIMAGE_BUILT=true
+            fi
+          else
+            echo "⚠️ No AppImage found"
+            echo "Contents of $BUNDLE_DIR:"
+            find ${BUNDLE_DIR} -type f 2>/dev/null | head -20 || echo "(empty)"
           fi
           
+          # Vérifier DEB
           if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
-            DEB_BUILT=true
             DEB_PATH=$(ls ${BUNDLE_DIR}/deb/*.deb | head -1)
             SIZE=$(stat -c%s "$DEB_PATH" 2>/dev/null || echo "0")
-            echo "DEB: $DEB_PATH ($SIZE bytes)"
-            [ "$SIZE" -lt 1000 ] && DEB_BUILT=false
+            echo "✅ DEB: $DEB_PATH ($SIZE bytes)"
+            
+            if [ "$SIZE" -lt 1000 ]; then
+              echo "❌ DEB too small"
+            else
+              DEB_BUILT=true
+            fi
+          else
+            echo "⚠️ No DEB found"
           fi
 
           echo "appimage_built=$APPIMAGE_BUILT" >> $GITHUB_OUTPUT
           echo "deb_built=$DEB_BUILT" >> $GITHUB_OUTPUT
           
-          if [ "$APPIMAGE_BUILT" = "true" ] || [ "$DEB_BUILT" = "true" ]; then
-            echo "✅ Desktop packages verified"
-          else
-            echo "⚠️ No native packages built (frontend validated, Tauri binary not generated)"
+          if [ "$APPIMAGE_BUILT" = "false" ] && [ "$DEB_BUILT" = "false" ]; then
+            echo "❌ No valid packages built"
+            exit 1
           fi
+          
+          echo "✅ Desktop packages verified"
 
       - name: Prepare desktop files for release
-        if: steps.verify.outputs.appimage_built == 'true' || steps.verify.outputs.deb_built == 'true'
         run: |
           mkdir -p release-files/
           VERSION="${{ needs.prepare.outputs.version }}"
           BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
           
+          # AppImage
           if ls ${BUNDLE_DIR}/appimage/*.AppImage 1>/dev/null 2>&1; then
-            cp $(ls ${BUNDLE_DIR}/appimage/*.AppImage | head -1) "release-files/SEULI-OS-Linux-v${VERSION}.AppImage"
+            APPIMAGE_PATH=$(ls ${BUNDLE_DIR}/appimage/*.AppImage | head -1)
+            cp "$APPIMAGE_PATH" "release-files/SEULI-OS-Linux-v${VERSION}.AppImage"
+            echo "✅ AppImage prepared"
           fi
           
+          # DEB
           if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
-            cp $(ls ${BUNDLE_DIR}/deb/*.deb | head -1) "release-files/SEULI-OS-Linux-v${VERSION}.deb"
+            DEB_PATH=$(ls ${BUNDLE_DIR}/deb/*.deb | head -1)
+            cp "$DEB_PATH" "release-files/SEULI-OS-Linux-v${VERSION}.deb"
+            echo "✅ DEB prepared"
           fi
+          
+          ls -lh release-files/
 
       - name: Upload desktop artifacts
-        if: steps.verify.outputs.appimage_built == 'true' || steps.verify.outputs.deb_built == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: release-desktop-linux
@@ -485,17 +463,8 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Upload frontend dist as artifact
-        if: steps.verify.outputs.appimage_built != 'true' && steps.verify.outputs.deb_built != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-frontend-linux
-          path: applications/desktop/dist/
-          retention-days: 14
-          if-no-files-found: warn
-
   # ═══════════════════════════════════════════════════════════
-  # JOB 4 : Validation & Build Desktop Windows
+  # JOB 4 : Build Desktop Windows (EXE + MSI)
   # ═══════════════════════════════════════════════════════════
   desktop-windows:
     name: Build Desktop Windows
@@ -513,6 +482,8 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
 
       - name: Install Node.js
         uses: actions/setup-node@v4
@@ -521,25 +492,49 @@ jobs:
 
       - name: Install npm dependencies
         working-directory: applications/desktop
-        run: npm install
+        run: |
+          echo "=== Installing npm dependencies ==="
+          npm install
+          echo "✅ npm dependencies installed"
 
       - name: Type check
         working-directory: applications/desktop
-        run: npx tsc --noEmit
+        run: |
+          echo "=== TypeScript type check ==="
+          npx tsc --noEmit
+          echo "✅ Type check passed"
 
       - name: Build frontend
         working-directory: applications/desktop
-        run: npm run build
+        run: |
+          echo "=== Building frontend ==="
+          npm run build
+          echo "✅ Frontend built"
 
       - name: Build Tauri application (Windows)
         working-directory: applications/desktop
         shell: bash
         run: |
-          echo "=== Building Tauri desktop application (Windows) ==="
-          npx tauri build --verbose 2>&1 | tail -50 || {
-            echo "⚠️ Tauri native build failed on Windows"
-            echo "Frontend build and TypeScript validation passed."
-          }
+          echo "=== Building Tauri application (Windows) ==="
+          echo "Rust version: $(rustc --version)"
+          echo "Cargo version: $(cargo --version)"
+          echo "Node version: $(node --version)"
+          echo ""
+          
+          # Build avec logs complets
+          npx tauri build --verbose 2>&1 | tee tauri-build.log
+          
+          BUILD_EXIT=${PIPESTATUS[0]}
+          
+          if [ $BUILD_EXIT -ne 0 ]; then
+            echo ""
+            echo "❌ Tauri build failed (exit $BUILD_EXIT)"
+            echo "=== Last 100 lines of build log ==="
+            tail -100 tauri-build.log
+            exit $BUILD_EXIT
+          fi
+          
+          echo "✅ Tauri build completed"
 
       - name: Verify build outputs
         id: verify
@@ -551,37 +546,60 @@ jobs:
           MSI_BUILT=false
           BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
           
+          # Vérifier EXE (NSIS)
           if ls ${BUNDLE_DIR}/nsis/*.exe 1>/dev/null 2>&1; then
+            EXE_PATH=$(ls ${BUNDLE_DIR}/nsis/*.exe | head -1)
+            echo "✅ EXE: $EXE_PATH"
             EXE_BUILT=true
-            echo "EXE: $(ls ${BUNDLE_DIR}/nsis/*.exe | head -1)"
+          else
+            echo "⚠️ No EXE found"
+            echo "Contents of $BUNDLE_DIR:"
+            find ${BUNDLE_DIR} -type f 2>/dev/null | head -20 || echo "(empty)"
           fi
           
+          # Vérifier MSI
           if ls ${BUNDLE_DIR}/msi/*.msi 1>/dev/null 2>&1; then
+            MSI_PATH=$(ls ${BUNDLE_DIR}/msi/*.msi | head -1)
+            echo "✅ MSI: $MSI_PATH"
             MSI_BUILT=true
-            echo "MSI: $(ls ${BUNDLE_DIR}/msi/*.msi | head -1)"
+          else
+            echo "⚠️ No MSI found"
           fi
 
           echo "exe_built=$EXE_BUILT" >> $GITHUB_OUTPUT
           echo "msi_built=$MSI_BUILT" >> $GITHUB_OUTPUT
+          
+          if [ "$EXE_BUILT" = "false" ] && [ "$MSI_BUILT" = "false" ]; then
+            echo "❌ No valid Windows packages built"
+            exit 1
+          fi
+          
+          echo "✅ Windows packages verified"
 
       - name: Prepare Windows files for release
-        if: steps.verify.outputs.exe_built == 'true' || steps.verify.outputs.msi_built == 'true'
         shell: bash
         run: |
           mkdir -p release-files/
           VERSION="${{ needs.prepare.outputs.version }}"
           BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
           
+          # EXE
           if ls ${BUNDLE_DIR}/nsis/*.exe 1>/dev/null 2>&1; then
-            cp $(ls ${BUNDLE_DIR}/nsis/*.exe | head -1) "release-files/SEULI-OS-Windows-v${VERSION}.exe"
+            EXE_PATH=$(ls ${BUNDLE_DIR}/nsis/*.exe | head -1)
+            cp "$EXE_PATH" "release-files/SEULI-OS-Windows-v${VERSION}.exe"
+            echo "✅ EXE prepared"
           fi
           
+          # MSI
           if ls ${BUNDLE_DIR}/msi/*.msi 1>/dev/null 2>&1; then
-            cp $(ls ${BUNDLE_DIR}/msi/*.msi | head -1) "release-files/SEULI-OS-Windows-v${VERSION}.msi"
+            MSI_PATH=$(ls ${BUNDLE_DIR}/msi/*.msi | head -1)
+            cp "$MSI_PATH" "release-files/SEULI-OS-Windows-v${VERSION}.msi"
+            echo "✅ MSI prepared"
           fi
+          
+          ls -lh release-files/
 
       - name: Upload Windows artifacts
-        if: steps.verify.outputs.exe_built == 'true' || steps.verify.outputs.msi_built == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: release-desktop-windows
