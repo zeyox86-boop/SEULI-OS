@@ -49,7 +49,16 @@ jobs:
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
-        run: python3 scripts/check_kernel.py build/seuli-kernel.elf
+        run: |
+          echo "=== Checking if ELF exists ==="
+          ls -lh build/seuli-kernel.elf || echo "ELF not found"
+          echo ""
+          echo "=== Running check_kernel.py ==="
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
+          EXIT_CODE=$?
+          echo ""
+          echo "=== Exit code: $EXIT_CODE ==="
+          exit $EXIT_CODE
 
       # ── Étape 5 : Tests Unicorn (émulation CPU seule) ────────────────────
       - name: Install Unicorn and run boot tests
