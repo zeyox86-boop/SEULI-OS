@@ -33,6 +33,15 @@ jobs:
           script -q -c "make clean && make" /tmp/make.log
           echo "=== Build directory contents ==="
           ls -lh build/
+          echo ""
+          echo "=== Checking if ELF was created ==="
+          if [[ -f build/seuli-kernel.elf ]]; then
+            echo "✓ ELF file exists"
+            ls -lh build/seuli-kernel.elf
+          else
+            echo "✗ ELF file does NOT exist"
+            exit 1
+          fi
 
       # ── Étape 4 : Vérifications statiques ────────────────────────────────
       - name: Static boot checks
