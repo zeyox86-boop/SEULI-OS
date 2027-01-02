@@ -1,0 +1,57 @@
+# Workflow de debug minimal pour identifier pourquoi la compilation échoue
+name: Debug Build
+
+on:
+  push:
+    branches: [ arena/de0601fd-seuli-os ]
+  workflow_dispatch:
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc make nasm
+
+      - name: Show environment
+        run: |
+          echo "PATH: $PATH"
+          echo "PWD: $(pwd)"
+          echo ""
+          echo "=== Tools ==="
+          which gcc || echo "gcc not found"
+          which nasm || echo "nasm not found"
+          which make || echo "make not found"
+          echo ""
+          echo "=== Versions ==="
+          gcc --version | head -1
+          nasm --version
+          make --version | head -1
+          echo ""
+          echo "=== Files ==="
+          ls -la
+          echo ""
+          echo "=== Kernel sources ==="
+          find kernel -name '*.c' -o -name '*.S' | head -20
+
+      - name: Try make with verbose output
+        run: |
+          echo "=== Running make with debug flags ==="
+          make clean 2>&1 || echo "make clean failed"
+          echo ""
+          echo "=== Running make with V=1 (verbose) ==="
+          make V=1 2>&1 || { echo "MAKE FAILED"; exit 1; }
+          echo ""
+          echo "=== Success ==="
+          ls -lh build/seuli-kernel.elf
+        continue-on-error: true
+
+      - name: Show Makefile content
+        if: always()
+        run: |
+          echo "=== Makefile ==="
+          cat Makefile

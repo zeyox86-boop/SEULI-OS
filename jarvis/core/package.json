@@ -1,0 +1,35 @@
+{
+  "name": "seuli-jarvis-core",
+  "version": "1.0.0",
+  "description": "SEULI OS JARVIS - Core Intelligence Engine",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest",
+    "test:coverage": "vitest --coverage",
+    "lint": "eslint src/**/*.ts",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.5.3",
+    "vitest": "^2.0.0",
+    "eslint": "^8.56.0",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "seuli-os",
+    "jarvis",
+    "smart-home",
+    "voice-assistant",
+    "device-control"
+  ],
+  "author": "SEULI OS Team",
+  "license": "MIT"
+}

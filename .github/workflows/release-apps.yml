@@ -1,0 +1,921 @@
+# SEULI OS — Publication automatique des applications
+# Détecte les changements Android/Desktop, compile, vérifie, publie en Release.
+#
+# Déclenchement :
+#   - push sur main/arena/de0601fd-seuli-os avec changements dans applications/
+#   - push de tag v* (release stable)
+#   - workflow_dispatch manuel
+#
+# Ce workflow :
+#   1. Détecte quels composants ont changé (Android, Desktop)
+#   2. Détermine la version (tag v* ou dev-SHA)
+#   3. Compile les applications concernées
+#   4. Vérifie les fichiers produits (non vides, SHA-256)
+#   5. Crée une GitHub Release avec les fichiers attachés
+#   6. Ne publie JAMAIS si compilation ou vérification échoue
+
+name: Release Apps
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/de0601fd-seuli-os'
+    paths:
+      - 'applications/android/**'
+      - 'applications/desktop/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_override:
+        description: 'Forcer un numéro de version (ex: v1.2.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apps-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ═══════════════════════════════════════════════════════════
+  # JOB 1 : Détection des changements et détermination de version
+  # ═══════════════════════════════════════════════════════════
+  prepare:
+    name: Prepare Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      is_stable: ${{ steps.version.outputs.is_stable }}
+      short_sha: ${{ steps.version.outputs.short_sha }}
+      build_android: ${{ steps.changes.outputs.android }}
+      build_desktop: ${{ steps.changes.outputs.desktop }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed components
+        id: changes
+        run: |
+          # Pour les pushes de tags, construire les deux
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "android=true" >> $GITHUB_OUTPUT
+            echo "desktop=true" >> $GITHUB_OUTPUT
+            echo "📦 Tag detected: building all components"
+            exit 0
+          fi
+
+          # Pour workflow_dispatch, construire les deux
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "android=true" >> $GITHUB_OUTPUT
+            echo "desktop=true" >> $GITHUB_OUTPUT
+            echo "📦 Manual trigger: building all components"
+            exit 0
+          fi
+
+          # Détecter les changements par path
+          ANDROID_CHANGED=false
+          DESKTOP_CHANGED=false
+
+          # Comparer avec le commit précédent
+          if [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            ANDROID_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- applications/android/ 2>/dev/null | wc -l)
+            DESKTOP_FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }} -- applications/desktop/ 2>/dev/null | wc -l)
+            
+            [ "$ANDROID_FILES" -gt 0 ] && ANDROID_CHANGED=true
+            [ "$DESKTOP_FILES" -gt 0 ] && DESKTOP_CHANGED=true
+          else
+            # Premier commit ou force push : construire tout
+            ANDROID_CHANGED=true
+            DESKTOP_CHANGED=true
+          fi
+
+          echo "android=$ANDROID_CHANGED" >> $GITHUB_OUTPUT
+          echo "desktop=$DESKTOP_CHANGED" >> $GITHUB_OUTPUT
+          echo "Android changed: $ANDROID_CHANGED"
+          echo "Desktop changed: $DESKTOP_CHANGED"
+
+      - name: Determine version
+        id: version
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+
+          # Priorité 1 : override manuel
+          if [ -n "${{ inputs.version_override }}" ]; then
+            VERSION="${{ inputs.version_override }}"
+            VERSION="${VERSION#v}"
+            TAG="v$VERSION"
+            IS_STABLE="true"
+            echo "📌 Version override: $TAG"
+
+          # Priorité 2 : tag git (release stable)
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+            VERSION="${TAG#v}"
+            IS_STABLE="true"
+            echo "🏷️ Release tag: $TAG"
+
+          # Priorité 3 : version de développement
+          else
+            ANDROID_VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' applications/android/app/build.gradle.kts 2>/dev/null || echo "1.0.0")
+            TAG="v${ANDROID_VERSION}-dev.${SHORT_SHA}"
+            VERSION="${TAG#v}"
+            IS_STABLE="false"
+            echo "🔧 Dev version: $TAG"
+          fi
+
+          # Vérifier que le tag n'existe pas déjà (protection)
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "❌ ERROR: Tag $TAG already exists!"
+            echo "   Cannot overwrite existing releases."
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "is_stable=$IS_STABLE" >> $GITHUB_OUTPUT
+          echo ""
+          echo "═══════════════════════════════════════"
+          echo "  Version : $VERSION"
+          echo "  Tag     : $TAG"
+          echo "  Stable  : $IS_STABLE"
+          echo "  SHA     : $SHORT_SHA"
+          echo "═══════════════════════════════════════"
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 2 : Build Android APK
+  # ═══════════════════════════════════════════════════════════
+  android:
+    name: Build Android
+    needs: prepare
+    if: needs.prepare.outputs.build_android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      apk_built: ${{ steps.verify.outputs.built }}
+      apk_sha256: ${{ steps.checksum.outputs.sha256 }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          echo "=== Installing Android SDK components ==="
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          echo "✅ SDK components installed"
+          sdkmanager --list_installed 2>/dev/null || echo "(list not available)"
+
+      - name: Generate Gradle wrapper
+        working-directory: applications/android
+        run: |
+          echo "=== Generating Gradle wrapper ==="
+          # Le runner a gradle préinstallé
+          gradle wrapper --gradle-version 8.5
+          
+          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "❌ gradle-wrapper.jar not generated"
+            exit 1
+          fi
+          
+          chmod +x gradlew
+          echo "✅ Gradle wrapper generated"
+          ls -lh gradle/wrapper/
+
+      - name: Accept Android SDK licenses
+        run: |
+          echo "=== Accepting Android SDK licenses ==="
+          yes | sdkmanager --licenses || true
+          echo "✅ Licenses accepted"
+
+      - name: Build debug APK
+        working-directory: applications/android
+        run: |
+          echo "=== Building Android APK ==="
+          echo "Gradle version: $(./gradlew --version | head -3)"
+          echo ""
+          
+          # Build avec logs complets
+          ./gradlew assembleDebug --no-daemon --stacktrace --info 2>&1 | tee build.log
+          
+          # Vérifier le résultat
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo ""
+            echo "❌ Build failed"
+            echo "=== Last 50 lines of build log ==="
+            tail -50 build.log
+            exit 1
+          fi
+          
+          echo "✅ Build completed"
+
+      - name: Verify APK
+        id: verify
+        run: |
+          echo "=== Verifying APK ==="
+          
+          APK_PATH="applications/android/app/build/outputs/apk/debug/app-debug.apk"
+          
+          if [ ! -f "$APK_PATH" ]; then
+            echo "❌ APK not found at $APK_PATH"
+            echo "Contents of build/outputs:"
+            find applications/android/app/build/outputs -type f 2>/dev/null || echo "(empty)"
+            echo "built=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          SIZE=$(stat -c%s "$APK_PATH" 2>/dev/null || echo "0")
+          echo "APK: $APK_PATH ($SIZE bytes)"
+          
+          if [ "$SIZE" -lt 1000 ]; then
+            echo "❌ APK too small — invalid"
+            echo "built=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          # Vérifier que c'est un vrai APK (fichier ZIP)
+          if ! file "$APK_PATH" | grep -q "Zip archive"; then
+            echo "❌ APK is not a valid ZIP archive"
+            file "$APK_PATH"
+            echo "built=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          echo "✅ APK verified"
+          echo "built=true" >> $GITHUB_OUTPUT
+          echo "apk_path=$APK_PATH" >> $GITHUB_OUTPUT
+
+      - name: Calculate APK SHA-256
+        id: checksum
+        run: |
+          APK_PATH="${{ steps.verify.outputs.apk_path }}"
+          SHA256=$(sha256sum "$APK_PATH" | awk '{print $1}')
+          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
+          echo "APK SHA-256: $SHA256"
+
+      - name: Prepare APK for release
+        run: |
+          mkdir -p release-files/
+          VERSION="${{ needs.prepare.outputs.version }}"
+          APK_PATH="${{ steps.verify.outputs.apk_path }}"
+          DEST="release-files/SEULI-OS-Android-v${VERSION}.apk"
+          cp "$APK_PATH" "$DEST"
+          echo "✅ APK prepared: $DEST"
+          ls -lh "$DEST"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-files/SEULI-OS-Android-v*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 3 : Build Desktop Linux (AppImage + DEB)
+  # ═══════════════════════════════════════════════════════════
+  desktop-linux:
+    name: Build Desktop Linux
+    needs: prepare
+    if: needs.prepare.outputs.build_desktop == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    outputs:
+      appimage_built: ${{ steps.verify.outputs.appimage_built }}
+      deb_built: ${{ steps.verify.outputs.deb_built }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Tauri system dependencies
+        run: |
+          echo "=== Installing Tauri system dependencies ==="
+          sudo apt-get update -qq
+          
+          # Dépendances Tauri 2 pour Ubuntu 22.04
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+          
+          echo "✅ System dependencies installed"
+          echo ""
+          echo "=== Verifying installed libraries ==="
+          dpkg -l | grep -E "(webkit|gtk|indicator)" || echo "No matching packages found"
+          echo ""
+          echo "=== Checking for webkit2gtk ==="
+          pkg-config --modversion webkit2gtk-4.1 || echo "webkit2gtk-4.1 not found via pkg-config"
+          echo ""
+          echo "=== Checking for gtk3 ==="
+          pkg-config --modversion gtk+-3.0 || echo "gtk+-3.0 not found via pkg-config"
+
+      - name: Install npm dependencies
+        working-directory: applications/desktop
+        run: |
+          echo "=== Installing npm dependencies ==="
+          npm install
+          echo "✅ npm dependencies installed"
+
+      - name: Type check
+        working-directory: applications/desktop
+        run: |
+          echo "=== TypeScript type check ==="
+          npx tsc --noEmit
+          echo "✅ Type check passed"
+
+      - name: Build frontend
+        working-directory: applications/desktop
+        run: |
+          echo "=== Building frontend ==="
+          npm run build
+          echo "✅ Frontend built"
+          ls -lh dist/
+
+      - name: Build Tauri application
+        working-directory: applications/desktop
+        run: |
+          echo "=== Building Tauri application ==="
+          echo "Rust version: $(rustc --version)"
+          echo "Cargo version: $(cargo --version)"
+          echo "Node version: $(node --version)"
+          echo ""
+          echo "Frontend dist contents:"
+          ls -la dist/ 2>/dev/null || echo "dist/ not found"
+          echo ""
+          echo "Tauri config:"
+          cat src-tauri/tauri.conf.json
+          echo ""
+          echo "Cargo.toml:"
+          cat src-tauri/Cargo.toml
+          echo ""
+          echo "=== Starting Tauri build ==="
+          
+          # Build avec logs complets - capturer stderr séparément
+          set +e
+          npx tauri build --verbose 2>&1 | tee tauri-build.log
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+          
+          if [ $BUILD_EXIT -ne 0 ]; then
+            echo ""
+            echo "❌ Tauri build failed (exit $BUILD_EXIT)"
+            echo ""
+            echo "=== Last 100 lines of build log ==="
+            tail -100 tauri-build.log
+            echo ""
+            echo "=== Attempting direct cargo build for more details ==="
+            cd src-tauri
+            cargo build --release --verbose 2>&1 | tee cargo-build.log
+            CARGO_EXIT=${PIPESTATUS[0]}
+            echo ""
+            echo "=== Cargo build exit code: $CARGO_EXIT ==="
+            if [ $CARGO_EXIT -ne 0 ]; then
+              echo ""
+              echo "=== Last 50 lines of cargo build ==="
+              tail -50 cargo-build.log
+            fi
+            exit $BUILD_EXIT
+          fi
+          
+          echo "✅ Tauri build completed"
+
+      - name: Verify build outputs
+        id: verify
+        run: |
+          echo "=== Verifying desktop build outputs ==="
+          
+          APPIMAGE_BUILT=false
+          DEB_BUILT=false
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          # Vérifier AppImage
+          if ls ${BUNDLE_DIR}/appimage/*.AppImage 1>/dev/null 2>&1; then
+            APPIMAGE_PATH=$(ls ${BUNDLE_DIR}/appimage/*.AppImage | head -1)
+            SIZE=$(stat -c%s "$APPIMAGE_PATH" 2>/dev/null || echo "0")
+            echo "✅ AppImage: $APPIMAGE_PATH ($SIZE bytes)"
+            
+            if [ "$SIZE" -lt 1000 ]; then
+              echo "❌ AppImage too small"
+            else
+              APPIMAGE_BUILT=true
+            fi
+          else
+            echo "⚠️ No AppImage found"
+            echo "Contents of $BUNDLE_DIR:"
+            find ${BUNDLE_DIR} -type f 2>/dev/null | head -20 || echo "(empty)"
+          fi
+          
+          # Vérifier DEB
+          if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
+            DEB_PATH=$(ls ${BUNDLE_DIR}/deb/*.deb | head -1)
+            SIZE=$(stat -c%s "$DEB_PATH" 2>/dev/null || echo "0")
+            echo "✅ DEB: $DEB_PATH ($SIZE bytes)"
+            
+            if [ "$SIZE" -lt 1000 ]; then
+              echo "❌ DEB too small"
+            else
+              DEB_BUILT=true
+            fi
+          else
+            echo "⚠️ No DEB found"
+          fi
+
+          echo "appimage_built=$APPIMAGE_BUILT" >> $GITHUB_OUTPUT
+          echo "deb_built=$DEB_BUILT" >> $GITHUB_OUTPUT
+          
+          if [ "$APPIMAGE_BUILT" = "false" ] && [ "$DEB_BUILT" = "false" ]; then
+            echo "❌ No valid packages built"
+            exit 1
+          fi
+          
+          echo "✅ Desktop packages verified"
+
+      - name: Prepare desktop files for release
+        run: |
+          mkdir -p release-files/
+          VERSION="${{ needs.prepare.outputs.version }}"
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          # AppImage
+          if ls ${BUNDLE_DIR}/appimage/*.AppImage 1>/dev/null 2>&1; then
+            APPIMAGE_PATH=$(ls ${BUNDLE_DIR}/appimage/*.AppImage | head -1)
+            cp "$APPIMAGE_PATH" "release-files/SEULI-OS-Linux-v${VERSION}.AppImage"
+            echo "✅ AppImage prepared"
+          fi
+          
+          # DEB
+          if ls ${BUNDLE_DIR}/deb/*.deb 1>/dev/null 2>&1; then
+            DEB_PATH=$(ls ${BUNDLE_DIR}/deb/*.deb | head -1)
+            cp "$DEB_PATH" "release-files/SEULI-OS-Linux-v${VERSION}.deb"
+            echo "✅ DEB prepared"
+          fi
+          
+          ls -lh release-files/
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-linux
+          path: release-files/SEULI-OS-Linux-*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-build-logs-linux
+          path: |
+            applications/desktop/tauri-build.log
+            applications/desktop/src-tauri/cargo-build.log
+            applications/desktop/src-tauri/target/release/build/*/output
+            applications/desktop/src-tauri/target/release/build/*/stderr
+          retention-days: 7
+          if-no-files-found: warn
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 4 : Build Desktop Windows (EXE + MSI)
+  # ═══════════════════════════════════════════════════════════
+  desktop-windows:
+    name: Build Desktop Windows
+    needs: prepare
+    if: needs.prepare.outputs.build_desktop == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      exe_built: ${{ steps.verify.outputs.exe_built }}
+      msi_built: ${{ steps.verify.outputs.msi_built }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install npm dependencies
+        working-directory: applications/desktop
+        run: |
+          echo "=== Installing npm dependencies ==="
+          npm install
+          echo "✅ npm dependencies installed"
+
+      - name: Type check
+        working-directory: applications/desktop
+        run: |
+          echo "=== TypeScript type check ==="
+          npx tsc --noEmit
+          echo "✅ Type check passed"
+
+      - name: Build frontend
+        working-directory: applications/desktop
+        run: |
+          echo "=== Building frontend ==="
+          npm run build
+          echo "✅ Frontend built"
+
+      - name: Check Rust compilation
+        working-directory: applications/desktop/src-tauri
+        shell: bash
+        run: |
+          echo "=== Checking Rust compilation ==="
+          echo "Cargo version: $(cargo --version)"
+          echo "Rust version: $(rustc --version)"
+          echo ""
+          echo "Cargo.toml contents:"
+          cat Cargo.toml
+          echo ""
+          echo "Running cargo check..."
+          echo ""
+          
+          set +e
+          cargo check --verbose 2>&1
+          CHECK_EXIT=$?
+          set -e
+          
+          if [ $CHECK_EXIT -ne 0 ]; then
+            echo ""
+            echo "❌ Rust compilation check failed (exit $CHECK_EXIT)"
+            exit $CHECK_EXIT
+          fi
+          
+          echo "✅ Rust compilation check passed"
+
+      - name: Build Tauri application (Windows)
+        working-directory: applications/desktop
+        shell: bash
+        run: |
+          echo "=== Building Tauri application (Windows) ==="
+          echo "Rust version: $(rustc --version)"
+          echo "Cargo version: $(cargo --version)"
+          echo "Node version: $(node --version)"
+          echo ""
+          echo "Frontend dist contents:"
+          ls -la dist/ 2>/dev/null || echo "dist/ not found"
+          echo ""
+          
+          # Build avec logs complets
+          set +e
+          npx tauri build --verbose 2>&1 | tee tauri-build.log
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+          
+          if [ $BUILD_EXIT -ne 0 ]; then
+            echo ""
+            echo "❌ Tauri build failed (exit $BUILD_EXIT)"
+            echo "=== Last 100 lines of build log ==="
+            tail -100 tauri-build.log
+            echo ""
+            echo "=== Cargo error output ==="
+            cd src-tauri && cargo build --release --verbose 2>&1 | tail -50 || true
+            exit $BUILD_EXIT
+          fi
+          
+          echo "✅ Tauri build completed"
+
+      - name: Verify build outputs
+        id: verify
+        shell: bash
+        run: |
+          echo "=== Verifying Windows build outputs ==="
+          
+          EXE_BUILT=false
+          MSI_BUILT=false
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          # Vérifier EXE (NSIS)
+          if ls ${BUNDLE_DIR}/nsis/*.exe 1>/dev/null 2>&1; then
+            EXE_PATH=$(ls ${BUNDLE_DIR}/nsis/*.exe | head -1)
+            echo "✅ EXE: $EXE_PATH"
+            EXE_BUILT=true
+          else
+            echo "⚠️ No EXE found"
+            echo "Contents of $BUNDLE_DIR:"
+            find ${BUNDLE_DIR} -type f 2>/dev/null | head -20 || echo "(empty)"
+          fi
+          
+          # Vérifier MSI
+          if ls ${BUNDLE_DIR}/msi/*.msi 1>/dev/null 2>&1; then
+            MSI_PATH=$(ls ${BUNDLE_DIR}/msi/*.msi | head -1)
+            echo "✅ MSI: $MSI_PATH"
+            MSI_BUILT=true
+          else
+            echo "⚠️ No MSI found"
+          fi
+
+          echo "exe_built=$EXE_BUILT" >> $GITHUB_OUTPUT
+          echo "msi_built=$MSI_BUILT" >> $GITHUB_OUTPUT
+          
+          if [ "$EXE_BUILT" = "false" ] && [ "$MSI_BUILT" = "false" ]; then
+            echo "❌ No valid Windows packages built"
+            exit 1
+          fi
+          
+          echo "✅ Windows packages verified"
+
+      - name: Prepare Windows files for release
+        shell: bash
+        run: |
+          mkdir -p release-files/
+          VERSION="${{ needs.prepare.outputs.version }}"
+          BUNDLE_DIR="applications/desktop/src-tauri/target/release/bundle"
+          
+          # EXE
+          if ls ${BUNDLE_DIR}/nsis/*.exe 1>/dev/null 2>&1; then
+            EXE_PATH=$(ls ${BUNDLE_DIR}/nsis/*.exe | head -1)
+            cp "$EXE_PATH" "release-files/SEULI-OS-Windows-v${VERSION}.exe"
+            echo "✅ EXE prepared"
+          fi
+          
+          # MSI
+          if ls ${BUNDLE_DIR}/msi/*.msi 1>/dev/null 2>&1; then
+            MSI_PATH=$(ls ${BUNDLE_DIR}/msi/*.msi | head -1)
+            cp "$MSI_PATH" "release-files/SEULI-OS-Windows-v${VERSION}.msi"
+            echo "✅ MSI prepared"
+          fi
+          
+          ls -lh release-files/
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-windows
+          path: release-files/SEULI-OS-Windows-*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-build-logs-windows
+          path: |
+            applications/desktop/tauri-build.log
+            applications/desktop/src-tauri/target/release/build/*/output
+            applications/desktop/src-tauri/target/release/build/*/stderr
+          retention-days: 7
+          if-no-files-found: warn
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 5 : Créer la GitHub Release
+  # ═══════════════════════════════════════════════════════════
+  release:
+    name: Publish Release
+    needs: [prepare, android, desktop-linux, desktop-windows]
+    if: |
+      always() &&
+      needs.prepare.result == 'success' &&
+      (needs.android.outputs.apk_built == 'true' || needs.desktop-linux.outputs.appimage_built == 'true' || needs.desktop-linux.outputs.deb_built == 'true' || needs.desktop-windows.outputs.exe_built == 'true' || needs.desktop-windows.outputs.msi_built == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all release artifacts
+        run: |
+          echo "=== Debug: Checking job outputs ==="
+          echo "Android APK built: ${{ needs.android.outputs.apk_built }}"
+          echo "Linux AppImage built: ${{ needs.desktop-linux.outputs.appimage_built }}"
+          echo "Linux DEB built: ${{ needs.desktop-linux.outputs.deb_built }}"
+          echo "Windows EXE built: ${{ needs.desktop-windows.outputs.exe_built }}"
+          echo "Windows MSI built: ${{ needs.desktop-windows.outputs.msi_built }}"
+          echo ""
+          mkdir -p release-files/
+
+      - name: Download Android artifact
+        if: needs.android.outputs.apk_built == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-android
+          path: release-files/
+
+      - name: Download Desktop Linux artifact
+        if: needs.desktop-linux.outputs.appimage_built == 'true' || needs.desktop-linux.outputs.deb_built == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-desktop-linux
+          path: release-files/
+
+      - name: Download Desktop Windows artifact
+        if: needs.desktop-windows.outputs.exe_built == 'true' || needs.desktop-windows.outputs.msi_built == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-desktop-windows
+          path: release-files/
+
+      - name: Final verification
+        run: |
+          echo "=== Final verification ==="
+          echo "Current directory: $(pwd)"
+          echo ""
+          echo "Contents of release-files/ directory:"
+          if [ -d "release-files" ]; then
+            ls -lah release-files/
+            echo ""
+            echo "File count in release-files/:"
+            find release-files/ -type f | wc -l
+          else
+            echo "❌ release-files/ directory does not exist"
+            exit 1
+          fi
+          echo ""
+          
+          FILE_COUNT=0
+          
+          for f in release-files/*; do
+            if [ -f "$f" ]; then
+              SIZE=$(stat -c%s "$f" 2>/dev/null || echo "0")
+              if [ "$SIZE" -lt 1000 ]; then
+                echo "❌ REJECTED: $(basename $f) too small ($SIZE bytes)"
+                rm "$f"
+              else
+                echo "✅ $(basename $f) ($SIZE bytes)"
+                FILE_COUNT=$((FILE_COUNT + 1))
+              fi
+            fi
+          done
+          
+          echo ""
+          echo "Valid files: $FILE_COUNT"
+          [ "$FILE_COUNT" -eq 0 ] && echo "❌ No files to release" && exit 1
+          echo "✅ $FILE_COUNT valid files ready for release"
+
+      - name: Generate SHA-256 sums
+        run: |
+          cd release-files/
+          echo "# SEULI OS ${{ needs.prepare.outputs.tag }} — SHA-256" > SHA256SUMS
+          echo "# $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> SHA256SUMS
+          for f in *; do
+            [ "$f" != "SHA256SUMS" ] && [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
+          done
+          cat SHA256SUMS
+
+      - name: Generate build-info.json
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
+          TAG="${{ needs.prepare.outputs.tag }}"
+          
+          cat > release-files/build-info.json << ENDJSON
+          {
+            "project": "SEULI OS",
+            "version": "$VERSION",
+            "tag": "$TAG",
+            "commit": "${{ github.sha }}",
+            "branch": "${{ github.ref_name }}",
+            "is_stable": ${{ needs.prepare.outputs.is_stable }},
+            "build_number": "${{ github.run_number }}",
+            "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "components": {
+              "android": $([ "${{ needs.android.outputs.apk_built }}" = "true" ] && echo "true" || echo "false"),
+              "desktop_linux": $([ "${{ needs.desktop-linux.outputs.appimage_built }}" = "true" ] || [ "${{ needs.desktop-linux.outputs.deb_built }}" = "true" ] && echo "true" || echo "false"),
+              "desktop_windows": $([ "${{ needs.desktop-windows.outputs.exe_built }}" = "true" ] || [ "${{ needs.desktop-windows.outputs.msi_built }}" = "true" ] && echo "true" || echo "false")
+            },
+            "github_url": "https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          }
+          ENDJSON
+
+      - name: Generate release notes
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          DATE=$(date -u +%Y-%m-%d)
+          
+          cat > release-notes.md << ENDNOTES
+          ## SEULI OS ${TAG}
+          
+          **Date** : ${DATE}  
+          **Commit** : \`${{ github.sha }}\`
+          
+          ### 📥 Téléchargements
+          
+          | Fichier | SHA-256 |
+          |---------|---------|
+          ENDNOTES
+          
+          for f in release-files/*; do
+            if [ -f "$f" ] && [ "$(basename $f)" != "SHA256SUMS" ] && [ "$(basename $f)" != "build-info.json" ]; then
+              SHA=$(sha256sum "$f" | awk '{print $1}' | cut -c1-16)
+              echo "| **$(basename $f)** | \`${SHA}...\` |" >> release-notes.md
+            fi
+          done
+          
+          cat >> release-notes.md << ENDNOTES
+          
+          ### 📝 Changements
+          
+          ENDNOTES
+          
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD~1 2>/dev/null || echo "")
+          if [ -n "$PREV_TAG" ]; then
+            git log --oneline ${PREV_TAG}..HEAD -- applications/ >> release-notes.md 2>/dev/null
+          else
+            git log --oneline -10 -- applications/ >> release-notes.md 2>/dev/null
+          fi
+          
+          cat >> release-notes.md << ENDNOTES
+          
+          ### 💻 Compatibilité
+          
+          ENDNOTES
+          
+          [ "${{ needs.android.outputs.apk_built }}" = "true" ] && echo "| Android 8.0+ | APK | ✅ |" >> release-notes.md
+          [ "${{ needs.desktop-linux.outputs.appimage_built }}" = "true" ] && echo "| Linux | AppImage | ✅ |" >> release-notes.md
+          [ "${{ needs.desktop-linux.outputs.deb_built }}" = "true" ] && echo "| Linux | DEB | ✅ |" >> release-notes.md
+          [ "${{ needs.desktop-windows.outputs.exe_built }}" = "true" ] && echo "| Windows | EXE | ✅ |" >> release-notes.md
+          [ "${{ needs.desktop-windows.outputs.msi_built }}" = "true" ] && echo "| Windows | MSI | ✅ |" >> release-notes.md
+          
+          echo "" >> release-notes.md
+          echo "---" >> release-notes.md
+          echo "**Build** : [GitHub Actions](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})" >> release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: SEULI OS ${{ needs.prepare.outputs.tag }}
+          body_path: release-notes.md
+          files: |
+            release-files/*
+          draft: false
+          prerelease: ${{ needs.prepare.outputs.is_stable == 'false' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Display release link
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          URL="https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+          echo "🎉 Release: $URL"
+          echo "## 🎉 Release ${TAG}" >> $GITHUB_STEP_SUMMARY
+          echo "**URL** : ${URL}" >> $GITHUB_STEP_SUMMARY
+
+  # ═══════════════════════════════════════════════════════════
+  # JOB 6 : Résumé
+  # ═══════════════════════════════════════════════════════════
+  summary:
+    name: Release Summary
+    needs: [prepare, android, desktop-linux, desktop-windows, release]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Summary
+        run: |
+          echo "## SEULI OS — Release Apps" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Étape | Résultat |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|----------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Préparation | ${{ needs.prepare.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Android (APK: ${{ needs.android.outputs.apk_built }}) | ${{ needs.android.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Desktop Linux (AppImage: ${{ needs.desktop-linux.outputs.appimage_built }}, DEB: ${{ needs.desktop-linux.outputs.deb_built }}) | ${{ needs.desktop-linux.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Desktop Windows (EXE: ${{ needs.desktop-windows.outputs.exe_built }}, MSI: ${{ needs.desktop-windows.outputs.msi_built }}) | ${{ needs.desktop-windows.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Publication | ${{ needs.release.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version** : ${{ needs.prepare.outputs.tag }}" >> $GITHUB_STEP_SUMMARY

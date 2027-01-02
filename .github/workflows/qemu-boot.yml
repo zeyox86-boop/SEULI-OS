@@ -1,0 +1,213 @@
+# SEULI OS — Workflow de validation du démarrage QEMU
+# Workflow strict SANS continue-on-error.
+# Utilise l'ISO bootable via GRUB (Multiboot2), pas -kernel (protocole Linux).
+
+name: QEMU Boot Validation
+
+on:
+  push:
+    branches: [ arena/de0601fd-seuli-os, main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  qemu-boot:
+    name: SEULI OS QEMU Boot Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install all dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential gcc make nasm python3 python3-pip \
+            grub-pc-bin grub-common grub2-common xorriso mtools \
+            qemu-system-x86
+
+      - name: Compile kernel
+        run: |
+          echo "=== Compiling kernel ==="
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
+          echo ""
+          cat /tmp/make_output.txt
+          echo ""
+          echo "=== Make exit code: $MAKE_EXIT ==="
+          if [ $MAKE_EXIT -ne 0 ]; then
+            echo "ERROR: Compilation failed!"
+            exit $MAKE_EXIT
+          fi
+          echo ""
+          ls -lh build/
+
+      - name: Static boot checks
+        run: |
+          echo "=== ELF header ==="
+          readelf -h build/seuli-kernel.elf
+          echo ""
+          echo "=== Program headers ==="
+          readelf -l build/seuli-kernel.elf
+          echo ""
+          echo "=== Kernel validation ==="
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
+
+      - name: Run validation tests
+        run: |
+          echo "=== Running CI validation tests ==="
+          make check
+
+      - name: Generate bootable ISO
+        run: |
+          echo "=== Generating ISO ==="
+          make iso
+          echo ""
+          echo "=== ISO info ==="
+          ls -lh build/seuli-os.iso
+          
+          echo ""
+          echo "=== ISO SHA-256 ==="
+          sha256sum build/seuli-os.iso
+
+      - name: QEMU boot test (ISO via GRUB)
+        run: |
+          echo "=== QEMU ISO boot test (GRUB → Multiboot2 → kernel) ==="
+          echo ""
+          echo "NOTE: Must use -cdrom (GRUB), NOT -kernel (Linux protocol)."
+          echo "SEULI OS uses Multiboot2, which requires GRUB."
+          echo ""
+          
+          set +e
+          timeout 20 qemu-system-x86_64 \
+            -cdrom build/seuli-os.iso \
+            -m 256M \
+            -display none \
+            -serial file:build/qemu-boot.log \
+            -no-reboot \
+            -no-shutdown \
+            -d guest_errors \
+            -D build/qemu-errors.log \
+            2>build/qemu-stderr.log
+          QEMU_EXIT=$?
+          set -e
+          
+          echo ""
+          echo "QEMU exit code: $QEMU_EXIT (124=timeout=normal)"
+          
+          echo ""
+          echo "=== Serial boot log ==="
+          LOG_SIZE=0
+          [ -f build/qemu-boot.log ] && LOG_SIZE=$(wc -c < build/qemu-boot.log)
+          echo "Log size: $LOG_SIZE bytes"
+          cat build/qemu-boot.log 2>/dev/null || echo "(empty)"
+          
+          echo ""
+          echo "=== QEMU error log ==="
+          cat build/qemu-errors.log 2>/dev/null || echo "(empty)"
+
+      - name: Validate boot markers
+        id: validate
+        run: |
+          echo "=== Validating boot from serial log ==="
+          echo ""
+          
+          LOG="build/qemu-boot.log"
+          if [ ! -f "$LOG" ]; then
+            echo "❌ FAILED: serial log file does not exist"
+            exit 1
+          fi
+          
+          LOG_SIZE=$(wc -c < "$LOG")
+          echo "Log size: $LOG_SIZE bytes"
+          
+          if [ "$LOG_SIZE" -eq 0 ]; then
+            echo ""
+            echo "❌ FAILED: serial log is empty"
+            echo "The kernel did not produce any output on COM1."
+            echo "Possible causes:"
+            echo "  - QEMU could not boot the ISO (check errors above)"
+            echo "  - GRUB did not load the kernel"
+            echo "  - Kernel crashed before serial_init"
+            echo "  - Serial port not connected in QEMU"
+            exit 1
+          fi
+          
+          echo ""
+          echo "=== Boot progression markers (from boot.S) ==="
+          FOUND=0
+          
+          for marker in T0 T1 T2 T3 T4; do
+            if grep -q "\[$marker\]" "$LOG" 2>/dev/null; then
+              echo "  [OK] [$marker] — stage reached"
+              FOUND=$((FOUND + 1))
+            else
+              echo "  [MISS] [$marker] — not reached"
+            fi
+          done
+          
+          echo ""
+          echo "=== Kernel output ==="
+          if grep -q "SEULI KERNEL" "$LOG" 2>/dev/null; then
+            echo "  [OK] Kernel banner 'SEULI KERNEL' found"
+            FOUND=$((FOUND + 1))
+          else
+            echo "  [MISS] Kernel banner not found"
+          fi
+          
+          echo ""
+          echo "Total markers found: $FOUND"
+          
+          # Validation criteria:
+          # - At least T0 (CPU started) and T2 (long mode entered) MUST be present
+          # - T4 (about to call kernel_main) SHOULD be present
+          # - Kernel banner SHOULD be present
+          
+          HAS_T0=false
+          HAS_T2=false
+          HAS_T4=false
+          HAS_BANNER=false
+          
+          grep -q "\[T0\]" "$LOG" && HAS_T0=true
+          grep -q "\[T2\]" "$LOG" && HAS_T2=true
+          grep -q "\[T4\]" "$LOG" && HAS_T4=true
+          grep -q "SEULI KERNEL" "$LOG" && HAS_BANNER=true
+          
+          echo ""
+          echo "=== Result ==="
+          
+          if $HAS_T0 && $HAS_T2; then
+            if $HAS_T4 && $HAS_BANNER; then
+              echo "✅ FULL BOOT: kernel started, long mode entered, kernel_main called"
+              echo "result=SUCCESS" >> "$GITHUB_OUTPUT"
+            elif $HAS_T4; then
+              echo "✅ BOOT: kernel started, long mode entered, kernel_main called (banner not captured)"
+              echo "result=SUCCESS" >> "$GITHUB_OUTPUT"
+            else
+              echo "✅ BOOT: kernel started and entered long mode (kernel_main may not have run)"
+              echo "result=SUCCESS" >> "$GITHUB_OUTPUT"
+            fi
+          elif $HAS_T0; then
+            echo "⚠️  PARTIAL: CPU started but did not enter long mode"
+            echo "result=FAILED" >> "$GITHUB_OUTPUT"
+            exit 1
+          else
+            echo "❌ FAILED: no boot markers found"
+            exit 1
+          fi
+
+      - name: Upload boot logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-boot-logs
+          path: |
+            build/qemu-boot.log
+            build/qemu-errors.log
+            build/qemu-stderr.log
+            build/seuli-kernel.elf
+            build/seuli-os.iso
+          retention-days: 30

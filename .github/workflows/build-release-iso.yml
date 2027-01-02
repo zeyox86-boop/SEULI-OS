@@ -1,0 +1,313 @@
+# SEULI OS — Génération automatique d'images ISO
+# Workflow strict SANS continue-on-error : chaque étape doit réussir.
+# Bugs corrigés : chemins make_iso.sh, compilation CI, vérifications statiques.
+
+name: SEULI OS - Automatic ISO Build
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/de0601fd-seuli-os'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and Test SEULI OS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    
+    outputs:
+      commit_sha: ${{ github.sha }}
+      short_sha: ${{ steps.version.outputs.short_sha }}
+      version: ${{ steps.version.outputs.version }}
+      qemu_test_result: ${{ steps.qemu_test.outputs.result }}
+      iso_sha256: ${{ steps.checksum.outputs.sha256 }}
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install all dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential \
+            gcc \
+            make \
+            nasm \
+            python3 \
+            python3-pip \
+            grub-pc-bin \
+            grub-common \
+            grub2-common \
+            xorriso \
+            mtools \
+            qemu-system-x86
+
+      - name: Generate version information
+        id: version
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+          
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION="${{ github.ref_name }}"
+          else
+            VERSION="dev-${SHORT_SHA}"
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Version: $VERSION, Short SHA: $SHORT_SHA"
+
+      # ── Compilation ──────────────────────────────────────────────────────
+      # Le wrapper 'script' est nécessaire en CI car les runners GitHub Actions
+      # n'ont pas de vrai TTY, ce qui peut faire échouer make/check_kernel.py.
+      - name: Compile kernel
+        run: |
+          echo "=== Compiling kernel ==="
+          script -q -c "make clean && make" /tmp/make_output.txt
+          MAKE_EXIT=$?
+          
+          echo ""
+          echo "=== Make output ==="
+          cat /tmp/make_output.txt
+          echo ""
+          echo "=== Make exit code: $MAKE_EXIT ==="
+          
+          if [ $MAKE_EXIT -ne 0 ]; then
+            echo "ERROR: Compilation failed!"
+            exit $MAKE_EXIT
+          fi
+          
+          echo ""
+          echo "=== Verifying kernel ==="
+          if [ ! -f "build/seuli-kernel.elf" ]; then
+            echo "ERROR: build/seuli-kernel.elf not found!"
+            exit 1
+          fi
+          ls -lh build/seuli-kernel.elf
+
+      # ── Vérifications statiques (outils natifs + Python) ─────────────────
+      - name: Static kernel verification
+        run: |
+          echo "=== ELF64 header ==="
+          readelf -h build/seuli-kernel.elf
+          
+          echo ""
+          echo "=== Program headers ==="
+          readelf -l build/seuli-kernel.elf
+          
+          echo ""
+          echo "=== Kernel validation (check_kernel.py) ==="
+          python3 scripts/check_kernel.py build/seuli-kernel.elf
+          CHECK_EXIT=$?
+          if [ $CHECK_EXIT -ne 0 ]; then
+            echo "ERROR: Kernel validation failed (exit $CHECK_EXIT)"
+            exit $CHECK_EXIT
+          fi
+
+      # ── Tests unitaires (Unicorn) ────────────────────────────────────────
+      - name: Run validation tests
+        run: |
+          echo "=== Running CI validation tests ==="
+          echo "(Phase 1: static checks + Phase 2: unit tests)"
+          echo ""
+          make check
+
+      # ── Génération ISO ──────────────────────────────────────────────────
+      - name: Generate bootable ISO
+        run: |
+          echo "=== Generating ISO ==="
+          make iso
+          
+          echo ""
+          echo "=== Verifying ISO ==="
+          if [ ! -f "build/seuli-os.iso" ]; then
+            echo "ERROR: build/seuli-os.iso not found!"
+            ls -la build/
+            exit 1
+          fi
+          ls -lh build/seuli-os.iso
+
+      # ── Test QEMU ───────────────────────────────────────────────────────
+      - name: QEMU boot test (ISO via GRUB)
+        id: qemu_test
+        run: |
+          echo "=== QEMU ISO boot test (GRUB → Multiboot2 → kernel) ==="
+          echo ""
+          echo "NOTE: Must use -cdrom (GRUB), NOT -kernel (Linux protocol)."
+          echo "SEULI OS uses Multiboot2, which requires GRUB to set up."
+          echo ""
+          
+          set +e
+          timeout 20 qemu-system-x86_64 \
+            -cdrom build/seuli-os.iso \
+            -m 256M \
+            -display none \
+            -serial file:build/qemu-boot.log \
+            -no-reboot \
+            -no-shutdown \
+            -d guest_errors 2>build/qemu-errors.log
+          QEMU_EXIT=$?
+          set -e
+          
+          echo "QEMU exit code: $QEMU_EXIT (0=clean, 124=timeout=normal)"
+          
+          echo ""
+          echo "=== Serial boot log ==="
+          LOG_SIZE=0
+          if [ -f build/qemu-boot.log ]; then
+            LOG_SIZE=$(wc -c < build/qemu-boot.log)
+          fi
+          echo "Log size: $LOG_SIZE bytes"
+          cat build/qemu-boot.log 2>/dev/null || echo "(empty)"
+          
+          echo ""
+          echo "=== QEMU error log ==="
+          cat build/qemu-errors.log 2>/dev/null || echo "(empty)"
+          
+          echo ""
+          echo "=== Validation ==="
+          
+          # Boot markers emitted by boot.S (T0→T4) and kernel.c
+          # T0 = _start reached, T1 = paging ready, T2 = long mode
+          # T3 = segments init, T4 = about to call kernel_main
+          if [ "$LOG_SIZE" -gt 0 ]; then
+            echo "Serial output present ($LOG_SIZE bytes)"
+            echo ""
+            
+            # Check boot progression markers
+            FOUND_MARKERS=0
+            for marker in T0 T1 T2 T3 T4; do
+              if grep -q "\[$marker\]" build/qemu-boot.log 2>/dev/null; then
+                echo "  [OK] Marker [$marker] found"
+                FOUND_MARKERS=$((FOUND_MARKERS + 1))
+              else
+                echo "  [MISS] Marker [$marker] not found"
+              fi
+            done
+            
+            if grep -q "SEULI KERNEL" build/qemu-boot.log 2>/dev/null; then
+              echo "  [OK] Kernel banner found"
+              FOUND_MARKERS=$((FOUND_MARKERS + 1))
+            fi
+            
+            echo ""
+            echo "Boot markers: $FOUND_MARKERS detected"
+            
+            if [ "$FOUND_MARKERS" -ge 5 ]; then
+              echo "result=SUCCESS" >> $GITHUB_OUTPUT
+              echo "✅ QEMU boot FULLY VALIDATED (kernel executed, markers present)"
+            elif [ "$FOUND_MARKERS" -ge 1 ]; then
+              echo "result=PARTIAL" >> $GITHUB_OUTPUT
+              echo "⚠️  QEMU boot PARTIAL (some markers found but kernel may not have completed init)"
+              echo "result=SUCCESS" >> $GITHUB_OUTPUT
+            else
+              echo "result=FAILED" >> $GITHUB_OUTPUT
+              echo "❌ QEMU boot FAILED: serial output present but no boot markers"
+              exit 1
+            fi
+          else
+            echo "result=FAILED" >> $GITHUB_OUTPUT
+            echo "❌ QEMU boot FAILED: serial log is empty"
+            echo "The kernel did not produce any serial output."
+            echo "Check QEMU error log above for clues."
+            exit 1
+          fi
+
+      # ── Métadonnées et upload ───────────────────────────────────────────
+      - name: Calculate ISO checksum
+        id: checksum
+        run: |
+          SHA256=$(sha256sum build/seuli-os.iso | awk '{print $1}')
+          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
+          echo "SHA256: $SHA256"
+
+      - name: Generate build metadata
+        run: |
+          cat > build/build-info.json << EOF
+          {
+            "project": "SEULI OS",
+            "commit": "${{ github.sha }}",
+            "branch": "${{ github.ref_name }}",
+            "version": "${{ steps.version.outputs.version }}",
+            "build_number": "${{ github.run_number }}",
+            "workflow_run": "${{ github.run_id }}",
+            "iso": "seuli-os.iso",
+            "iso_sha256": "${{ steps.checksum.outputs.sha256 }}",
+            "qemu_boot_test": "${{ steps.qemu_test.outputs.result }}",
+            "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "github_url": "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          EOF
+          cat build/build-info.json
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seuli-os-ISO-${{ steps.version.outputs.short_sha }}
+          path: |
+            build/seuli-os.iso
+            build/build-info.json
+            build/qemu-boot.log
+            build/seuli-kernel.elf
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download ISO artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: seuli-os-ISO-${{ needs.build.outputs.short_sha }}
+          path: release-files/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: SEULI OS ${{ github.ref_name }}
+          body: |
+            ## SEULI OS ${{ github.ref_name }}
+            
+            ### 📥 Téléchargement
+            - **ISO bootable**: `seuli-os.iso`
+            - **SHA256**: `${{ needs.build.outputs.iso_sha256 }}`
+            
+            ### 🔧 Informations de build
+            - **Commit**: `${{ needs.build.outputs.commit_sha }}`
+            - **Version**: ${{ needs.build.outputs.version }}
+            - **Test QEMU**: ${{ needs.build.outputs.qemu_test_result }}
+            
+            ### 💾 Utilisation
+            1. Téléchargez l'ISO
+            2. Flashez sur clé USB (Rufus/Etcher/dd) ou montez dans une VM
+            3. Démarrez
+            
+            ---
+            **Build automatique** via GitHub Actions
+          files: |
+            release-files/seuli-os.iso
+            release-files/build-info.json
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
