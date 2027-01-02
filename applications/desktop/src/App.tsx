@@ -6,12 +6,13 @@ import Devices from "./pages/Devices";
 import Home3D from "./pages/Home3D";
 import JarvisAssistant from "./pages/JarvisAssistant";
 import Network from "./pages/Network";
+import NetworkDiagnostics from "./pages/NetworkDiagnostics";
 import Settings from "./pages/Settings";
 import Security from "./pages/Security";
 import CustomCommandsPage from "./pages/CustomCommands";
 import "./App.css";
 
-type Page = "dashboard" | "devices" | "home3d" | "jarvis" | "network" | "commands" | "settings" | "security";
+type Page = "dashboard" | "devices" | "home3d" | "jarvis" | "network" | "diagnostics" | "commands" | "settings" | "security";
 
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
@@ -32,6 +33,8 @@ function App() {
         return <JarvisAssistant />;
       case "network":
         return <Network />;
+      case "diagnostics":
+        return <NetworkDiagnostics />;
       case "commands":
         return <CustomCommandsPage />;
       case "settings":

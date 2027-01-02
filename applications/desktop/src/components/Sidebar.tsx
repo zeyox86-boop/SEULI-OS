@@ -14,6 +14,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentPage, onNavigate }) => {
     { id: "home3d", label: "Maison 3D", icon: "home3d" },
     { id: "jarvis", label: "Assistant JARVIS", icon: "assistant" },
     { id: "network", label: "Réseau", icon: "network" },
+    { id: "diagnostics", label: "Diagnostic", icon: "diagnostics" },
     { id: "settings", label: "Paramètres", icon: "settings" },
     { id: "security", label: "Sécurité", icon: "security" },
   ];
@@ -86,9 +87,11 @@ function NavIcon({ name }: { name: string }) {
   const icons: Record<string, string> = {
     home: "⌂",
     devices: "▣",
+    commands: "⚡",
     home3d: "⌂",
     assistant: "◉",
     network: "◎",
+    diagnostics: "🔍",
     settings: "⚙",
     security: "🛡",
   };
