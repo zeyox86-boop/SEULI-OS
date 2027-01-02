@@ -3,6 +3,7 @@ import { useState, useCallback } from "react";
 export interface TauriNetworkInterface {
   name: string;
   address: string;
+  prefix_len: number;
   subnet: string;
   gateway?: string;
   mac?: string;

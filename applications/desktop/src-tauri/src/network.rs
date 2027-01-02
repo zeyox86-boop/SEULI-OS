@@ -7,6 +7,7 @@ use std::time::Duration;
 pub struct NetworkInterfaceInfo {
     pub name: String,
     pub address: String,
+    pub prefix_len: u8,
     pub subnet: String,
     pub gateway: Option<String>,
     pub mac: Option<String>,
@@ -148,12 +149,14 @@ pub fn get_interfaces() -> Result<Vec<NetworkInterfaceInfo>, String> {
             }
             if (line.contains("IPv4") || line.contains("Adresse IPv4")) && !line.contains("169.254") {
                 if let Some(ip_part) = line.split(':').nth(1) {
-                    let ip = ip_part.trim().to_string();
+                    let ip_with_prefix = ip_part.trim().to_string();
+                    let (ip, prefix_len) = parse_ip_with_prefix(&ip_with_prefix);
                     if !ip.is_empty() && !ip.starts_with("127.") {
                         interfaces.push(NetworkInterfaceInfo {
                             name: current_name.clone(),
                             address: ip.clone(),
-                            subnet: get_subnet(&ip),
+                            prefix_len,
+                            subnet: get_subnet(&ip, prefix_len),
                             gateway: None,
                             mac: current_mac.clone(),
                             active: true,
@@ -173,11 +176,12 @@ pub fn get_interfaces() -> Result<Vec<NetworkInterfaceInfo>, String> {
             }
             if line.trim().starts_with("inet ") && !line.contains("127.0.0.1") && !line.contains("169.254") {
                 if let Some(ip_cidr) = line.trim().split_whitespace().nth(1) {
-                    let ip = ip_cidr.split('/').next().unwrap_or(ip_cidr);
+                    let (ip, prefix_len) = parse_ip_with_prefix(ip_cidr);
                     interfaces.push(NetworkInterfaceInfo {
                         name: current_name.clone(),
                         address: ip.to_string(),
-                        subnet: get_subnet(ip),
+                        prefix_len,
+                        subnet: get_subnet(&ip, prefix_len),
                         gateway: None,
                         mac: current_mac.clone(),
                         active: true,
@@ -190,13 +194,66 @@ pub fn get_interfaces() -> Result<Vec<NetworkInterfaceInfo>, String> {
     Ok(interfaces)
 }
 
-fn get_subnet(ip: &str) -> String {
-    let parts: Vec<&str> = ip.split('.').collect();
-    if parts.len() == 4 {
-        format!("{}.{}.{}.0/24", parts[0], parts[1], parts[2])
+fn parse_ip_with_prefix(ip_with_prefix: &str) -> (String, u8) {
+    let parts: Vec<&str> = ip_with_prefix.split('/').collect();
+    let ip = parts[0].trim().to_string();
+    let prefix_len = if parts.len() > 1 {
+        parts[1].trim().parse::<u8>().unwrap_or(24)
     } else {
-        String::new()
+        // Windows: pas de /prefix dans ipconfig, on essaie de détecter
+        // Class A: 8, Class B: 16, Class C: 24
+        if ip.starts_with("10.") { 8 }
+        else if ip.starts_with("172.16.") || ip.starts_with("172.17.") || 
+                ip.starts_with("172.18.") || ip.starts_with("172.19.") ||
+                ip.starts_with("172.20.") || ip.starts_with("172.21.") ||
+                ip.starts_with("172.22.") || ip.starts_with("172.23.") ||
+                ip.starts_with("172.24.") || ip.starts_with("172.25.") ||
+                ip.starts_with("172.26.") || ip.starts_with("172.27.") ||
+                ip.starts_with("172.28.") || ip.starts_with("172.29.") ||
+                ip.starts_with("172.30.") || ip.starts_with("172.31.") { 16 }
+        else if ip.starts_with("192.168.") { 24 }
+        else { 24 } // fallback
+    };
+    (ip, prefix_len)
+}
+
+fn get_subnet(ip: &str, prefix_len: u8) -> String {
+    let parts: Vec<&str> = ip.split('.').collect();
+    if parts.len() != 4 {
+        return String::new();
     }
+    
+    // Calculer l'adresse réseau basée sur le préfixe
+    let ip_bytes: Vec<u8> = parts.iter()
+        .filter_map(|p| p.parse::<u8>().ok())
+        .collect();
+    
+    if ip_bytes.len() != 4 {
+        return String::new();
+    }
+    
+    // Masque de sous-réseau
+    let mask = if prefix_len == 0 {
+        0u32
+    } else {
+        !0u32 << (32 - prefix_len)
+    };
+    
+    // Adresse IP en u32
+    let ip_u32 = ((ip_bytes[0] as u32) << 24) | 
+                 ((ip_bytes[1] as u32) << 16) | 
+                 ((ip_bytes[2] as u32) << 8) | 
+                 (ip_bytes[3] as u32);
+    
+    // Adresse réseau
+    let network_u32 = ip_u32 & mask;
+    
+    format!("{}.{}.{}.0/{}", 
+        (network_u32 >> 24) & 0xFF,
+        (network_u32 >> 16) & 0xFF,
+        (network_u32 >> 8) & 0xFF,
+        prefix_len
+    )
 }
 
 #[tauri::command]

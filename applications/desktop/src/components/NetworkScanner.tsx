@@ -53,6 +53,7 @@ const NetworkScannerComponent: React.FC = () => {
 
       for (const iface of interfaces) {
         if (iface.subnet) {
+          // Utiliser le subnet réel (avec le bon prefix) plutôt que de supposer /24
           const result = await fullScan(iface.subnet, 800, knownDeviceIds.macs, knownDeviceIds.ips);
           if (result) {
             allDevices.push(...result.devices);
@@ -156,30 +157,43 @@ const NetworkScannerComponent: React.FC = () => {
     if (!displayResult) return;
     
     const exportData = {
-      timestamp: new Date().toISOString(),
-      scanResult: displayResult,
-      summary: {
-        totalDevices: displayResult.devices.length,
-        newDevices: displayResult.devices.filter(d => d.is_new).length,
-        knownDevices: displayResult.devices.filter(d => !d.is_new).length,
-        interfaces: displayResult.interfaces.length,
+      schemaVersion: "1.0.0",
+      exportedAt: new Date().toISOString(),
+      application: "SEULI OS JARVIS",
+      scanResult: {
+        timestamp: displayResult.timestamp,
         duration_ms: displayResult.duration_ms,
+        summary: displayResult.summary,
+        interfaces: displayResult.interfaces.map(iface => ({
+          name: iface.name,
+          address: iface.address,
+          prefix_len: iface.prefix_len,
+          subnet: iface.subnet,
+          mac: iface.mac || null,
+          active: iface.active,
+        })),
+        devices: displayResult.devices.map(d => ({
+          ip: d.ip,
+          mac: d.mac || null,
+          hostname: d.hostname || null,
+          manufacturer: d.manufacturer || null,
+          deviceType: d.device_type,
+          status: d.status,
+          confidence: d.confidence,
+          confidenceNote: d.confidence >= 90 ? "Identification confirmée (MAC + fabricant)" :
+                         d.confidence >= 80 ? "Identification probable (MAC seule)" :
+                         d.confidence >= 60 ? "Estimation (services détectés)" :
+                         "Estimation faible (ping seul)",
+          discoveryMethod: d.discovery_method,
+          sources: d.sources,
+          services: d.services,
+          isNew: d.is_new,
+        })),
       },
-      devices: displayResult.devices.map(d => ({
-        ip: d.ip,
-        mac: d.mac,
-        hostname: d.hostname,
-        manufacturer: d.manufacturer,
-        deviceType: d.device_type,
-        status: d.status,
-        confidence: d.confidence,
-        sources: d.sources,
-        services: d.services,
-        isNew: d.is_new,
-      })),
     };
     
-    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const jsonString = JSON.stringify(exportData, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -299,7 +313,12 @@ const NetworkScannerComponent: React.FC = () => {
               <div key={idx} className="interface-card">
                 <div className="interface-name">{iface.name}</div>
                 <div className="interface-ip">{iface.address}</div>
-                <div className="interface-subnet">Sous-réseau : {iface.subnet}</div>
+                <div className="interface-subnet">
+                  Sous-réseau : {iface.subnet} (/{iface.prefix_len})
+                  {iface.prefix_len !== 24 && (
+                    <span className="prefix-warning"> ⚠️ Non /24</span>
+                  )}
+                </div>
                 {iface.mac && <div className="interface-mac">MAC : {iface.mac}</div>}
                 <span className="interface-status active">Active</span>
               </div>
