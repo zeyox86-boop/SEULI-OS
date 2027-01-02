@@ -146,11 +146,49 @@ const NetworkScannerComponent: React.FC = () => {
   const handleWoL = useCallback(async (mac: string) => {
     const ok = await sendWoL(mac);
     if (ok) {
-      alert(`Paquet Wake-on-LAN envoyé à ${mac}`);
+      alert(`Paquet Wake-on-LAN envoyé à ${mac}\n\nNote: Ceci envoie le paquet magique. Le réveil de l'appareil dépend de sa configuration WoL.`);
     } else {
       setError("Échec de l'envoi Wake-on-LAN");
     }
   }, [sendWoL, setError]);
+
+  const handleExportJSON = useCallback(() => {
+    if (!displayResult) return;
+    
+    const exportData = {
+      timestamp: new Date().toISOString(),
+      scanResult: displayResult,
+      summary: {
+        totalDevices: displayResult.devices.length,
+        newDevices: displayResult.devices.filter(d => d.is_new).length,
+        knownDevices: displayResult.devices.filter(d => !d.is_new).length,
+        interfaces: displayResult.interfaces.length,
+        duration_ms: displayResult.duration_ms,
+      },
+      devices: displayResult.devices.map(d => ({
+        ip: d.ip,
+        mac: d.mac,
+        hostname: d.hostname,
+        manufacturer: d.manufacturer,
+        deviceType: d.device_type,
+        status: d.status,
+        confidence: d.confidence,
+        sources: d.sources,
+        services: d.services,
+        isNew: d.is_new,
+      })),
+    };
+    
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `seuli-scan-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [displayResult]);
 
   const formatDuration = (ms: number) => ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 
@@ -213,6 +251,11 @@ const NetworkScannerComponent: React.FC = () => {
             <>📡 SCANNER MON RÉSEAU</>
           )}
         </button>
+        {displayResult && (
+          <button className="export-btn" onClick={handleExportJSON} title="Exporter les résultats en JSON">
+            📥 Export JSON
+          </button>
+        )}
 
         {displayResult?.summary && (
           <div className="scan-stats">

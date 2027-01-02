@@ -201,6 +201,21 @@
   cursor: not-allowed;
 }
 
+.export-btn {
+  padding: 0.75rem 1.5rem;
+  background: rgba(0, 229, 255, 0.1);
+  border: 1px solid var(--accent-cyan, #00e5ff);
+  border-radius: var(--radius-md, 8px);
+  color: var(--accent-cyan, #00e5ff);
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.2s;
+}
+
+.export-btn:hover {
+  background: rgba(0, 229, 255, 0.2);
+}
+
 .scan-btn.scanning {
   animation: pulse 1.5s infinite;
 }

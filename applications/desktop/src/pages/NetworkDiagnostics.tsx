@@ -141,13 +141,19 @@ const NetworkDiagnostics: React.FC = () => {
       updateDiagnostic(5, { status: 'error', message: `Erreur: ${e.message}` });
     }
 
-    // 7. Wake-on-LAN (test de construction uniquement)
-    updateDiagnostic(6, { status: 'running', message: 'Test WoL (simulation)...' });
+    // 7. Wake-on-LAN (test de CONSTRUCTION du paquet, PAS de réveil)
+    updateDiagnostic(6, { status: 'running', message: 'Test construction paquet WoL...' });
     try {
       const result = await sendWoL('00:00:00:00:00:00');
       updateDiagnostic(6, {
         status: result ? 'success' : 'error',
-        message: result ? 'Paquet WoL envoyé (adresse test).' : 'Échec envoi WoL.',
+        message: result 
+          ? 'Fonction WoL disponible (paquet construit). Ceci NE teste PAS le réveil d\'un appareil.' 
+          : 'Fonction WoL indisponible.',
+        details: result ? {
+          'Note': 'Ce test vérifie uniquement que la fonction est callable',
+          'Réveil réel': 'Nécessite un appareil cible avec WoL activé',
+        } : undefined,
       });
     } catch (e: any) {
       updateDiagnostic(6, { status: 'error', message: `Erreur: ${e.message}` });
